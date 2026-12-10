@@ -1,0 +1,311 @@
+import { expect, test, type Page } from '@playwright/test';
+
+interface SignalLogEntry {
+  opened?: boolean;
+  closed?: boolean;
+  signals?: {
+    requestToSend?: boolean;
+    dataTerminalReady?: boolean;
+  };
+}
+
+type SerialWindow = Window & {
+  __serialLog: SignalLogEntry[];
+  __serialPort?: unknown;
+};
+
+/**
+ * Headless Chromium does not decode a remote WebRTC audio track for Web Audio
+ * until that stream has also been attached to a playing <audio> element. Prime
+ * it with an almost-silent element, then let Private Radio Link's own Web Audio
+ * chain (filters, NR, meters) consume the stream. This is only a test harness.
+ */
+async function primeRemoteAudioInHeadless(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const OriginalPeerConnection = window.RTCPeerConnection;
+    const elements: HTMLAudioElement[] = [];
+    (window as unknown as { __primeAudio: HTMLAudioElement[] }).__primeAudio = elements;
+
+    window.RTCPeerConnection = class extends OriginalPeerConnection {
+      constructor(...args: ConstructorParameters<typeof RTCPeerConnection>) {
+        super(...args);
+        this.addEventListener('track', (event) => {
+          if (event.track.kind !== 'audio') return;
+          const stream = event.streams[0] ?? new MediaStream([event.track]);
+          const audio = document.createElement('audio');
+          audio.srcObject = stream;
+          audio.autoplay = true;
+          audio.volume = 0.0001;
+          document.body.append(audio);
+          elements.push(audio);
+          void audio.play().catch(() => undefined);
+        });
+      }
+    };
+  });
+}
+
+/**
+ * Injects a fake Web Serial port so the station can be exercised end-to-end.
+ * The fake records every setSignals call for assertions.
+ */
+async function installFakeSerial(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const target = window as unknown as SerialWindow;
+    target.__serialLog = [];
+    const log = target.__serialLog;
+
+    class FakePort {
+      async open(): Promise<void> {
+        log.push({ opened: true });
+      }
+
+      async close(): Promise<void> {
+        log.push({ closed: true });
+      }
+
+      async setSignals(signals: {
+        requestToSend?: boolean;
+        dataTerminalReady?: boolean;
+      }): Promise<void> {
+        log.push({ signals: { ...signals } });
+      }
+
+      getInfo(): { usbVendorId: number; usbProductId: number } {
+        return { usbVendorId: 0x1a86, usbProductId: 0x7523 };
+      }
+    }
+
+    const port = new FakePort();
+    target.__serialPort = port;
+    Object.defineProperty(navigator, 'serial', {
+      configurable: true,
+      value: {
+        getPorts: async () => [port],
+        requestPort: async () => port,
+      },
+    });
+  });
+}
+
+function collectErrors(page: Page, label: string): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`${label} console: ${message.text()}`);
+  });
+  return errors;
+}
+
+test('landing page presents both modes', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Your radio/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Station' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Client' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/home.png', fullPage: true });
+
+  await page.goto('/client');
+  await expect(page.getByText('Open the link from your station')).toBeVisible();
+  await page.screenshot({ path: 'test-results/client-entry.png', fullPage: true });
+});
+
+test('station and client connect, key serial PTT, and release safely', async ({ context, page }) => {
+  test.setTimeout(90_000);
+  const stationErrors = collectErrors(page, 'station');
+  const clientErrors: string[] = [];
+
+  await installFakeSerial(page);
+  await primeRemoteAudioInHeadless(page);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/station');
+  await expect(page.locator('#btn-start')).toBeEnabled();
+  await page.locator('#station-name').fill('Test Station');
+
+  await page.screenshot({ path: 'test-results/station-idle.png', fullPage: true });
+
+  await page.locator('#btn-start').click();
+  await expect(page.locator('#session-live')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#client-url')).toContainText('/c/');
+  await expect(page.locator('#qr-canvas')).toBeVisible();
+  const clientUrl = (await page.locator('#client-url').textContent())?.trim();
+  expect(clientUrl).toMatch(/\/c\/[A-Za-z0-9_-]{16,64}$/);
+
+  await page.locator('#btn-serial').click();
+  await expect(page.locator('#serial-badge')).toContainText(/ready/i, { timeout: 10_000 });
+  await expect(page.locator('#btn-test-ptt')).toBeEnabled();
+
+  // Local PTT test should key both lines, then release them.
+  const testButton = page.locator('#btn-test-ptt');
+  const testBox = await testButton.boundingBox();
+  expect(testBox).not.toBeNull();
+  await page.mouse.move(testBox!.x + testBox!.width / 2, testBox!.y + testBox!.height / 2);
+  await page.mouse.down();
+  await expect(page.locator('#ptt-title')).toHaveText('Transmitting');
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          (window as unknown as SerialWindow).__serialLog.some(
+            (entry) =>
+              entry.signals?.requestToSend === true &&
+              entry.signals?.dataTerminalReady === true,
+          ),
+        ),
+      { timeout: 5000 },
+    )
+    .toBe(true);
+  await page.mouse.up();
+  await expect(page.locator('#ptt-title')).toHaveText('Standby');
+  await page.screenshot({ path: 'test-results/station-live.png', fullPage: true });
+
+  // The fake microphone is a steady tone, which the discriminator squelch
+  // correctly treats as noise. Disable it so the audio path can be asserted.
+  await page.locator('#squelch-enabled').uncheck({ force: true });
+  await expect(page.locator('#squelch-pill')).toContainText('OFF');
+
+  const client = await context.newPage();
+  await installFakeSerial(client);
+  await primeRemoteAudioInHeadless(client);
+  const errors = collectErrors(client, 'client');
+  clientErrors.push(...errors);
+  await client.setViewportSize({ width: 390, height: 844 });
+  await client.goto(clientUrl!);
+  await expect(client.locator('#connect-btn')).toBeVisible();
+  await client.screenshot({ path: 'test-results/client-join.png', fullPage: true });
+
+  await client.locator('#connect-btn').click();
+  await expect(client.locator('#ptt-button')).toBeEnabled({ timeout: 25_000 });
+  await expect(client.locator('#client-station-name')).toHaveText('Test Station');
+  await expect(client.locator('#radio-label')).toContainText(/radio ptt ready/i);
+  await expect(page.locator('#session-state')).toHaveText(/client connected/i);
+  await expect
+    .poll(
+      () =>
+        client.evaluate(() => {
+          const wrap = document.querySelector('#ptt-wrap');
+          const value = getComputedStyle(wrap as Element).getPropertyValue('--level');
+          return Number.parseFloat(value);
+        }),
+      { timeout: 8000 },
+    )
+    .toBeGreaterThan(0);
+  await client.screenshot({ path: 'test-results/client-connected.png', fullPage: true });
+
+  // Hold PTT with the mouse and verify both DTR and RTS go active.
+  const box = await client.locator('#ptt-button').boundingBox();
+  expect(box).not.toBeNull();
+  await client.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await client.mouse.down();
+  await expect(client.locator('#ptt-label')).toHaveText('ON AIR');
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          (window as unknown as SerialWindow).__serialLog.some(
+            (entry) =>
+              entry.signals?.requestToSend === true &&
+              entry.signals?.dataTerminalReady === true,
+          ),
+        ),
+      { timeout: 8000 },
+    )
+    .toBe(true);
+  await expect(page.locator('#ptt-title')).toHaveText('Transmitting');
+  await expect
+    .poll(async () => (await page.locator('#tx-db').textContent())?.trim(), { timeout: 8000 })
+    .not.toBe('—');
+  await client.screenshot({ path: 'test-results/client-transmitting.png', fullPage: true });
+
+  await client.mouse.up();
+  await expect(client.locator('#ptt-label')).toHaveText('Hold to talk');
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const entries = (window as unknown as SerialWindow).__serialLog.filter(
+            (entry) => entry.signals,
+          );
+          const last = entries.at(-1);
+          return last?.signals?.requestToSend === false && last?.signals?.dataTerminalReady === false;
+        }),
+      { timeout: 8000 },
+    )
+    .toBe(true);
+  await expect(page.locator('#ptt-title')).toHaveText('Standby');
+
+  // Filter and NR controls are interactive.
+  await client.locator('.filter-chip[data-filter="cw"]').click();
+  await expect(client.locator('.filter-chip[data-filter="cw"]')).toHaveClass(/is-active/);
+  await client.locator('.nr-switch').click();
+  await expect(client.locator('#nr-toggle')).toBeChecked();
+
+  // Settings sheet shows the live link path.
+  await client.locator('#settings-btn').click();
+  await expect(client.locator('#settings-dialog')).toBeVisible();
+  await expect(client.locator('#path-value')).toContainText(/direct|relayed|checking/i);
+  await client.locator('[data-close="true"]').click();
+
+  // The whole control surface must remain usable on a small phone.
+  await client.setViewportSize({ width: 360, height: 640 });
+  await expect(client.locator('#ptt-button')).toBeInViewport({ ratio: 0.9 });
+  await expect(client.locator('.controls-card')).toBeInViewport({ ratio: 0.5 });
+  await client.screenshot({ path: 'test-results/client-small.png', fullPage: true });
+  await client.setViewportSize({ width: 390, height: 844 });
+
+  // Ending the station releases the link.
+  await page.locator('#btn-end').click();
+  await expect(page.locator('#session-idle')).toBeVisible();
+  await expect(client.locator('#ptt-button')).toBeDisabled();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          (window as unknown as SerialWindow).__serialLog.some((entry) => entry.closed === true),
+        ),
+      { timeout: 5000 },
+    )
+    .toBe(true);
+
+  expect(stationErrors).toEqual([]);
+  expect(clientErrors).toEqual([]);
+});
+
+
+test('client PTT stays disabled until the station serial PTT is ready', async ({ context, page }) => {
+  await installFakeSerial(page);
+  await primeRemoteAudioInHeadless(page);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/station');
+  await page.locator('#station-name').fill('Serial Off Station');
+  await page.locator('#btn-start').click();
+  await expect(page.locator('#client-url')).toContainText('/c/');
+  const clientUrl = (await page.locator('#client-url').textContent())?.trim();
+
+  const client = await context.newPage();
+  await installFakeSerial(client);
+  await primeRemoteAudioInHeadless(client);
+  await client.setViewportSize({ width: 390, height: 844 });
+  await client.goto(clientUrl!);
+  await client.locator('#connect-btn').click();
+  await expect(client.locator('#radio-label')).toContainText(/radio ptt offline/i, {
+    timeout: 20_000,
+  });
+  await expect(client.locator('#ptt-button')).toBeDisabled();
+  await expect(client.locator('#ptt-label')).toHaveText('PTT offline');
+  await client.screenshot({ path: 'test-results/client-serial-offline.png', fullPage: true });
+
+  await client.close();
+  await page.locator('#btn-end').click();
+  await expect(page.locator('#session-idle')).toBeVisible();
+});
+
+test('an expired room link reports a friendly offline error', async ({ page }) => {
+  await page.goto(`/c/${'z'.repeat(22)}`);
+  await expect(page.locator('#connect-btn')).toBeVisible();
+  await page.locator('#connect-btn').click();
+  await expect(page.locator('#join-error')).toContainText(/offline or has expired/i, {
+    timeout: 20_000,
+  });
+  await expect(page.locator('#connect-btn')).toHaveText('Try again');
+  await expect(page.locator('#connection-text')).toHaveText('Offline');
+});

@@ -1,0 +1,426 @@
+# Private Radio Link — Project State
+
+Last updated: 2026-12-10 (overnight build; user asleep)
+Repo: https://github.com/fluoroom/private-radio-link
+Status: **v1.0.0 complete** — implemented, built, unit-tested, browser-smoke-tested; commit/push pending.
+
+This file is the working memory for the build. README.md is the user-facing manual.
+Keep both in sync when behavior changes.
+
+---
+
+## 1. Objective
+
+A private, self-hosted "EchoLink but mine" web app with **one web build, two modes**:
+
+- **Station mode** (`/station`, desktop Chromium): connects a radio through a USB
+  serial PTT interface (DTR/RTS only — no CAT/hamlib), takes unsquelched receiver
+  audio from a USB sound interface, plays the remote client's audio into the radio's
+  TX input, and serves a QR code + client link.
+- **Client mode** (`/c/<room>`, phone or desktop): one tidy screen with a big PTT,
+  volume, mic gain, filter presets, and noise reduction.
+
+The Node server **never proxies audio**. It only serves static assets and relays
+WebRTC signaling over WebSocket. Audio is peer-to-peer (or through an optional
+external TURN server when explicitly configured).
+
+---
+
+## 2. Locked decisions (from the user)
+
+| Topic | Decision |
+|---|---|
+| Product name | **Private Radio Link** (repo `private-radio-link`) |
+| PTT hardware | Serial **DTR/RTS only**; no CAT, no Hamlib, no text commands |
+| PTT default line | **RTS + DTR asserted together**, configurable + invertible |
+| Station name | Callsign/name is editable; user chose "use my callsign" but did not provide it, so default to `My Station` and persist whatever they type. Do not invent a callsign. |
+| TLS / hosting | Home server is behind a **Cloudflare proxy**; must work from home and cellular. Node listens plain HTTP behind the proxy; optional direct TLS via env certs. QR uses the page's public origin. |
+| Access model | **Unguessable link only** (128-bit room token). No PIN, no approval click. |
+| Room lifetime | **New secret room every station start.** |
+| TURN | Optional, env-configured, **off by default**. If used, audio relays through that TURN server, never through this app server. |
+| Theme | **Dark tactical**, high contrast, radio-utility feel. |
+| Client filter | **Presets + noise reduction**: Off / Voice / Narrow / CW + NR toggle. |
+
+---
+
+## 3. Scope
+
+### In scope
+
+- Landing page with the two modes.
+- Station: audio input/output device pickers; live input meter; adaptive noise
+  squelch for direct-discriminator audio; serial PTT with DTR/RTS, baud rate,
+  invert; manual PTT test; QR + copyable client URL; session/guest status; local
+  monitor toggle; automatic unkey on disconnect/page close; optional TX timeout.
+- Client: join screen (tap to connect, handles mic permission), big hold-to-talk
+  button, live RX level ring, TX timer, volume, mic gain, filter presets, NR,
+  connection/radio status, reconnect handling, settings sheet for mic/output
+  devices and connection path, keep-screen-awake, haptics, no hot mic off PTT.
+- Signaling server: rooms, host/guest pairing, SDP/ICE relay, cleanup, ping/pong.
+- Cloudflare-friendly: relative URLs, WSS, no assumptions about inbound port.
+- Tests: unit tests for squelch math and rooms; Playwright smoke test with fake
+  media devices and a mocked Web Serial port; screenshots reviewed for polish.
+- Docs and deployment instructions.
+
+### Out of scope
+
+- Hamlib/CAT/CI-V/frequency control.
+- User accounts, database, server-side recordings or history.
+- More than one client per station at a time.
+- Native apps.
+- Audio recording / transcription.
+- Server-side audio relay (explicitly forbidden).
+
+---
+
+## 4. Architecture
+
+```
+                   HTTPS (static + WS signaling only)
+ Phone / laptop  ─────────────────────────────────────►  Cloudflare  ──►  Node :8787
+ (client)                                                               ├── dist/ SPA
+     │                                                                   ├── /ws  signaling
+     │                                                                   ├── /api/rtc
+     │                                                                   └── /healthz
+     │
+     └──────────── WebRTC Opus audio (P2P, direct or optional TURN) ─────────────┐
+                                                                                 │
+ Desktop Chromium (station) ◄───────────────────────────────────────────────────┘
+     ├── Web Serial: DTR/RTS keying
+     ├── USB audio in: receiver / discriminator output
+     └── USB audio out: radio TX input
+```
+
+- One Vite SPA, client-side routing:
+  - `/` — mode chooser
+  - `/station` — station console
+  - `/c/:room` — client; `/client` without room shows a paste-link screen
+- Node ESM server, `ws` for signaling, custom static handler for `dist/`.
+- SPA fallback for `/`, `/station`, `/c/*`; hashed assets cached immutably.
+
+### Repository layout
+
+```
+package.json
+vite.config.ts
+tsconfig.json
+index.html
+public/favicon.svg
+public/manifest.webmanifest
+src/
+  main.ts                 boot + router
+  styles.css              all app styles
+  lib/
+    dom.ts                small DOM helpers
+    router.ts             path parsing
+    icons.ts              inline SVG icons
+    signaling.ts          typed WebSocket client
+    peer.ts               WebRTC peer wrapper (host + guest)
+    serial.ts             Web Serial DTR/RTS PTT
+    storage.ts            namespaced localStorage helpers
+    toast.ts              transient messages
+    wake-lock.ts
+    format.ts
+    audio/
+      constants.ts        filter presets, thresholds
+      squelch.ts          pure squelch controller + audio detector
+      station-audio.ts    radio in graph, squelch gate, monitor, playback
+      client-audio.ts     mic chain, RX filter/NR/volume chain
+  pages/
+    home.ts
+    station.ts
+    client.ts
+server/
+  index.js                HTTP + WS bootstrap
+  rooms.js                in-memory room registry (testable)
+  static.js               safe static file serving
+  config.js               env parsing, ICE config
+scripts/
+  dev.mjs                 runs vite + node server together
+tests/
+  squelch.test.ts
+  rooms.test.ts
+  e2e/app.spec.ts
+playwright.config.ts
+README.md
+PROJECT_STATE.md
+```
+
+Exact filenames may evolve slightly; update this tree when they do.
+
+---
+
+## 5. Signaling protocol
+
+WebSocket endpoint `/ws`, same origin as the page, JSON messages, max payload 64 KiB.
+Rooms are identified by a 128-bit base64url token (22 chars), generated in the
+station page and re-registered after transient socket loss.
+
+| Direction | Message | Meaning |
+|---|---|---|
+| host→srv | `{t:"host", room, name}` | register/re-register a room as station |
+| srv→host | `{t:"hosted", room}` | room accepted |
+| guest→srv | `{t:"join", room}` | join as the single client |
+| srv→guest | `{t:"joined"}` | join accepted |
+| srv→host | `{t:"peer-joined"}` | a client arrived; create the peer connection |
+| srv→guest | `{t:"host-left"}` | station socket vanished |
+| srv→host | `{t:"peer-left"}` | client socket vanished |
+| both→srv→other | `{t:"signal", data}` | opaque SDP / ICE / restart payload |
+| srv→client | `{t:"error", code, message}` | room-not-found, room-busy, protocol error |
+
+- Server forwards signaling only inside the room, only between its host and guest.
+- Only one guest; `room-busy` otherwise.
+- Host disconnect deletes the room and notifies the guest.
+- Guest disconnect frees the room for a new guest.
+- WS ping every 30 s (Cloudflare idle timeout safety); dead sockets terminated.
+- Per-socket message rate limit; room token validation; same-origin upgrade check.
+
+Peer lifecycle:
+
+1. Host starts audio → generates room → registers WS → displays QR.
+2. Guest opens `/c/<room>` → taps Connect → joins WS.
+3. Host creates offer (radio audio track + reliable ordered `control` data channel).
+4. Guest applies offer, attaches mic track to the offered audio transceiver, answers.
+5. Trickle ICE both ways. Host `ontrack` gets client mic; guest `ontrack` gets radio.
+6. Data channel opens; both exchange status/Ptt. On any close, host unkeys serial.
+7. Transient failure: host may re-offer after reset; guest may request restart. Both
+   reconnect signaling and rejoin/re-host the same room within the page lifetime.
+
+---
+
+## 6. Data channel
+
+Reliable, ordered channel named `control`, JSON:
+
+- client→host: `{t:"ptt", on:boolean}`, `{t:"hello", name?}`
+- host→client: `{t:"status", name, serialReady, keyed, squelchOpen, txTimeoutMs}`,
+  `{t:"ptt-ack", on, ok, error?, timedOut?}`
+
+Host is authoritative: it only keys serial if the port is open; it ignores PTT on
+when not ready and replies `ok:false`. Station unkeys on data-channel close, peer
+close, serial error, page hide, or 180 s TX watchdog. Client disables its mic track
+when not transmitting and mutes TX audio at the host as defence in depth.
+
+---
+
+## 7. Audio design
+
+### Station input (radio → client)
+
+```
+getUserMedia(radio in; EC/NS/AGC OFF)
+  → MediaStreamSource
+  → highpass 80 Hz (DC/rumble)
+  → squelch gate GainNode (0/1, click-free ramps)
+  → limiter (DynamicsCompressor)
+  → MediaStreamAudioDestination → WebRTC audio track
+        ↘ analyser for squelch/meter
+        ↘ optional local monitor gain → speakers (off by default)
+```
+
+- Asking for `echoCancellation:false, noiseSuppression:false, autoGainControl:false`
+  is important for discriminator audio.
+- Device change rebuilds the graph and `sender.replaceTrack()` — no renegotiation.
+- Separate audio context for client→radio playback, routed with `setSinkId` to the
+  selected output device when supported.
+
+### Noise squelch / detector (the direct-discriminator problem)
+
+- Poll an `AnalyserNode` (2048 FFT) ~25×/s.
+- Time-domain RMS in dBFS plus spectral flatness over the voice band.
+- **Auto mode:** adaptively track the noise floor when the gate is closed (fast down,
+  very slow up), open when `level > floor + threshold` (default 6 dB), close with
+  hysteresis (~2 dB) and ~250 ms hold. This adapts to discriminator noise level.
+- **Manual mode:** absolute dBFS threshold with the same hysteresis/hold.
+- Gate ramps: fast attack (~5 ms) and ~120 ms release, never a hard click.
+- UI meter shows level, learned floor, SNR, threshold marker; OPEN/MUTED pill;
+  "Relearn noise floor" button. A disable toggle passes audio untouched.
+- Pure controller is unit-tested; no dependency on Web Audio in tests.
+
+### Client RX chain
+
+```
+remote track → source → highpass+lowpass (preset) → NR expander → volume → output
+                         ↘ analyser for RX ring
+```
+
+- Presets: Off (20 Hz–20 kHz), Voice (300–3000), Narrow (500–2200), CW (600–1100).
+- NR is a smooth downward expander/noise gate (not spectral subtraction); documented.
+- Output device via `AudioContext.setSinkId` when supported; otherwise system route.
+- AudioContext created/resumed inside the Connect tap (mobile autoplay rules).
+
+### Client TX chain
+
+```
+getUserMedia(mic; AGC off, NS+EC on)
+  → highpass 100 Hz → compressor/limiter → mic gain → MediaStreamDestination → PC
+```
+
+- Track starts `enabled:false`; enabled only between PTT down and PTT up. Released on
+  page hide, disconnect, pointer cancel, keyboard blur.
+- Mic gain 0–200 %, fixed mic high-pass, limiter to avoid clipping.
+
+---
+
+## 8. Serial PTT
+
+- Web Serial in Chromium desktop; secure context required (Cloudflare HTTPS is fine).
+- User gesture → `navigator.serial.requestPort()`; remember VID/PID + settings;
+  `getPorts()` lets a later Connect press reuse the previously granted port.
+- Open at configurable baud (default 9600; irrelevant to control lines but required).
+- After open, immediately set unkeyed state; then key/unkey with
+  `port.setSignals({ requestToSend, dataTerminalReady })`.
+- Default: both RTS + DTR asserted; each line can be unchecked. `invert` flips the
+  asserted level for active-low interfaces.
+- No writes, no text commands, no CAT.
+- Cleanup: unkey then close on disconnect/end session/page hide; errors unkey and
+  surface in the UI. Keying is centralized by the station (remote PTT OR test PTT)
+  so the two inputs cannot fight.
+
+---
+
+## 9. UX notes
+
+- Station is optimized for desktop but usable at tablet widths; three panels
+  (Session / Radio audio / PTT & serial) collapse gracefully.
+- Client is mobile-first, uses `100dvh` and safe-area insets; PTT is the visual
+  anchor (~clamp 200–280 px), status above, compact controls below.
+- Client control screen only appears after a successful tap-to-connect, which also
+  satisfies audio/mic gesture requirements.
+- Every disabled PTT explains why ("Radio PTT not ready", "Reconnecting…").
+- Persist: volume, mic gain, filter, NR, device IDs, serial settings, squelch mode
+  and thresholds, station name, optional public base URL.
+- Respect `prefers-reduced-motion`; visible focus states; keyboard hold on Space/Enter.
+- Toasts for copy success, serial errors, PTT rejection, host ended.
+
+---
+
+## 10. Security & privacy
+
+- Link secrecy = 128-bit room token; no login. Anyone with the link can join if the
+  station is live. User explicitly chose this; README states it clearly.
+- No server-side audio, recording, or persistence of sessions.
+- Same-origin WS upgrade check, room token validation, payload cap, rate limit.
+- WebRTC exposes candidate IP addresses to the peer (normal P2P); optional TURN
+  relays media when direct fails but is not configured relay-only. Documented honestly.
+- CSP, `nosniff`, referrer policy, permissions policy; no third-party scripts,
+  fonts, or CDNs. QR is generated locally.
+- TURN credentials via env are exposed to clients through `/api/rtc` (they must be,
+  to connect); use restricted/ephemeral TURN credentials. Documented.
+
+---
+
+## 11. Configuration / deployment
+
+Environment variables:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8787` | HTTP listen port |
+| `HOST` | `0.0.0.0` | bind address |
+| `TLS_CERT` / `TLS_KEY` | unset | optional direct HTTPS (otherwise plain HTTP behind Cloudflare/proxy) |
+| `ICE_SERVERS` | built-in STUN | JSON array of RTCIceServer objects |
+| `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` | unset | convenience TURN config, appended to the ICE list |
+| `DISABLE_STUN` | unset | set to `1` to send no default STUN servers |
+
+Cloudflare: proxied DNS record → origin port, WebSockets enabled automatically;
+`/ws`, `/api/rtc`, `/healthz` all same origin. Origin traffic can be HTTP; Cloudflare
+terminates TLS. Never expose the origin port publicly without a firewall.
+
+---
+
+## 12. Verification plan
+
+1. `npm run typecheck`, unit tests, production build.
+2. Start server; curl `/healthz`, `/api/rtc`, SPA routes, asset caching, 404 for
+   missing assets.
+3. Playwright with Chromium fake media:
+   - Landing renders both modes.
+   - Mocked Web Serial: connect, key with DTR/RTS, invert, cleanup.
+   - Station start → QR/link appears, WS hosted.
+   - Client join → WebRTC connects, audio tracks present, status arrives.
+   - PTT down/up → serial `setSignals` calls; release/cleanup unkeys.
+   - Mobile viewport screenshots reviewed.
+4. Visual screenshot review with `read_image`.
+5. Check console errors, network failures, CSP violations.
+6. Confirm no accidental audio proxying in code (server has no media handling).
+7. Commit, push to `origin/main` (gh authenticated as fluoroom).
+
+---
+
+## 13. Implementation checklist
+
+- [x] Decisions captured and documented
+- [x] PROJECT_STATE.md + README.md
+- [x] Scaffold package, Vite, TS, server, dev script
+- [x] Server: static files, SPA fallback, headers, health, RTC config
+- [x] Server: room registry + WS signaling + tests
+- [x] Shared: router, DOM helpers, icons, storage, toast, signaling WS client
+- [x] Station: serial PTT + mocked-port test path
+- [x] Station: audio graph, device switching, playback sink, monitor
+- [x] Station: squelch detector/controller + UI meter + unit tests
+- [x] Station: WebRTC host, data channel, QR/link, session lifecycle
+- [x] Station: full styles + responsive layout
+- [x] Client: audio graphs, filters/NR/volume/mic gain
+- [x] Client: WebRTC guest, PTT safety, reconnect, settings, status UI
+- [x] Client: mobile-first styles + polish
+- [x] Landing page + manifest/favicon
+- [x] Unit tests green, typecheck green, build green
+- [x] Playwright installed; e2e smoke green; screenshots reviewed
+- [x] README finalized with real commands and test instructions
+- [ ] Commit + push (in progress)
+- [ ] Final report for the user (callsign still needed, Cloudflare/TURN notes)
+
+---
+
+## 14. Build result / verification log
+
+Run on 2026-12-10 (America/Buenos_Aires):
+
+- `npm run typecheck` — clean.
+- `npm test` — **21 unit tests passing** (squelch math/adaptation/hold/manual,
+  spectral flatness, room validation/lifecycle/signaling/cleanup).
+- `npm run build` — Vite production build, ~113 kB JS / ~34 kB CSS before gzip.
+- `npm run test:e2e` — **4 Playwright tests passing**:
+  1. landing + client link-entry screens render;
+  2. station starts audio and QR, fake serial connects, client joins over WebRTC,
+     PTT keys both RTS+DTR, audio levels move in both directions, release unkeys,
+     filter/NR/settings work, end session closes serial and disables client PTT;
+  3. client PTT stays disabled/“PTT offline” until station serial is connected;
+  4. expired room link produces a friendly offline error.
+- Dev mode verified: Vite `:5173`, signaling `:8787`, `/api`, `/healthz`,
+  and `/ws` proxying all work.
+- Server smoke tested for `/healthz`, `/api/rtc`, SPA fallback, missing asset 404,
+  CSP/security headers, and API no-store.
+- Test harness note: headless Chromium does not feed remote WebRTC audio into Web
+  Audio unless the stream is also attached to a playing `<audio>`; Playwright primes
+  that only in tests. The app itself uses a normal `MediaStreamAudioSourceNode`
+  chain in real browsers.
+- Serial-unplug handling: Web Serial `disconnect` event releases PTT state and
+  surfaces the error.
+- No browser console errors or CSP violations in the e2e runs.
+
+### Known limitations
+
+- One client per station at a time (intentional).
+- iOS Safari cannot select output devices; it uses the system route.
+- Direct P2P can fail on hard carrier NATs; optional TURN is required there.
+- The station page has no password; link secrecy is the access model.
+- No recording, history, multiple rooms per station, or CAT control.
+
+## 15. Assumptions / open items
+
+- User did not supply a callsign; UI exposes an editable station name (persisted
+  locally, default `My Station`). They can set it on first run or on the wake-up pass.
+- Domain is unknown; QR/link use `location.origin` with an optional override, so the
+  station page should be opened via the public HTTPS URL.
+- Cloudflare is configured by the user outside this repo. README explains WebSocket
+  and origin requirements, not their DNS/tunnel specifics.
+- Cellular↔home P2P may require TURN; it is optional and off by default, with docs.
+- Browser support target: current Chrome/Edge desktop for station (Web Serial),
+  current Chrome/Safari/Firefox for client (WebRTC + Web Audio). iOS Safari cannot
+  select output devices; it uses the system route.
+- `qrcode` is the only runtime browser dependency; `ws` is the only server runtime
+  dependency. Dev: vite, typescript, vitest, Playwright, types.
+- Deliverable paths: `/station` (station), `/c/<room>` and `/client` (client),
+  `/` (mode chooser), `/healthz`, `/api/rtc`, `/ws` (signaling).
