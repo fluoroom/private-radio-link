@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-10 (overnight build; user asleep)
 Repo: https://github.com/fluoroom/private-radio-link
-Status: **v1.1.0 verified** — Auto/Dark/Light theming and Docker packaging on port 8091; tests green, commit/push underway.
+Status: **v1.1.0 delivered** — Auto/Dark/Light theming and Docker packaging on port 8091; tests green, committed and pushed to `origin/main` (`1ae679e`).
 
 This file is the working memory for the build. README.md is the user-facing manual.
 Keep both in sync when behavior changes.
@@ -384,8 +384,8 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 - [x] Light palette and theme controls on every screen
 - [x] Dockerfile + docker-compose on port 8091
 - [x] Docker image built, run, health-checked, and browser-smoke-tested
-- [ ] Commit + push v1.1.0
-- [ ] Final report for the user (callsign still needed, Cloudflare/TURN/Docker notes)
+- [x] Commit + push v1.1.0 (`1ae679e`)
+- [x] Final report for the user (callsign still needed, Cloudflare/TURN/Docker notes)
 
 ---
 
@@ -422,8 +422,8 @@ Run on 2026-12-10 (America/Buenos_Aires):
   surfaces the error.
 - No browser console errors or CSP violations in the e2e runs.
 - Published to `https://github.com/fluoroom/private-radio-link` on `main`
-  (v1.0.0 at `3f84ab9`; v1.1.0 commit follows). v1.1.0 adds Auto/Dark/Light theming
-  and Docker packaging on port 8091.
+  (v1.0.0 at `3f84ab9`, v1.1.0 at `1ae679e`). v1.1.0 adds Auto/Dark/Light
+  theming and Docker packaging on port 8091.
 
 ### Known limitations
 
