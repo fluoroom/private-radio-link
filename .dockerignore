@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
+blob-report/
+coverage/
+.playwright/
+*.log
+.DS_Store
+Dockerfile
+docker-compose.yml

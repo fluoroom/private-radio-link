@@ -6,6 +6,7 @@ import { loadSetting, saveSetting } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { keepScreenAwake } from '../lib/wake-lock';
 import { brand } from '../ui/chrome';
+import { themeSwitch } from '../ui/theme-switch';
 import {
   ClientAudio,
 } from '../lib/audio/client-audio';
@@ -84,7 +85,10 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
   const page = el('div', { class: 'site-shell client-shell' }, [
     el('header', { class: 'client-topbar' }, [
       brand(true),
-      el('a', { class: 'topbar-link', href: '/' }, ['Home']),
+      el('div', { class: 'topbar-right' }, [
+        themeSwitch(),
+        el('a', { class: 'topbar-link', href: '/' }, ['Home']),
+      ]),
     ]),
     el('main', { class: 'join-main' }, [
       el('div', { class: 'join-card' }, [
@@ -254,6 +258,10 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         el('p', { class: 'hint join-hint' }, [
           'Best in Chrome, Edge, Firefox or Safari over HTTPS. Headphones reduce acoustic feedback.',
         ]),
+        el('div', { class: 'theme-row' }, [
+          el('span', { class: 'theme-label' }, ['THEME']),
+          themeSwitch(),
+        ]),
       ]),
     ]);
   }
@@ -362,6 +370,10 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         ]),
         el('p', { id: 'output-note', class: 'hint', hidden: true }, [
           'This browser does not support choosing an output device; audio uses the system route.',
+        ]),
+        el('div', { class: 'field theme-field' }, [
+          el('span', {}, ['Theme']),
+          themeSwitch(),
         ]),
         el('div', { class: 'settings-facts' }, [
           el('div', {}, [el('span', { text: 'Station' }), el('strong', { id: 'dialog-station' }, ['—'])]),

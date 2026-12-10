@@ -1,5 +1,5 @@
-import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { constants, createReadStream } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const MIME = new Map([
@@ -43,11 +43,33 @@ function safeResolve(root, pathname) {
   return resolved;
 }
 
+function streamFile(file, res) {
+  const stream = createReadStream(file);
+  stream.on('error', (error) => {
+    console.error(`[http] failed to stream ${file}: ${error.message}`);
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+    }
+    res.destroy();
+  });
+  stream.pipe(res);
+}
+
+async function isReadable(file) {
+  try {
+    await access(file, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function sendIndex(res, root, method) {
   const file = path.join(root, 'index.html');
   let info;
   try {
     info = await stat(file);
+    if (!(await isReadable(file))) throw new Error('index.html is not readable');
   } catch {
     res.writeHead(503, {
       'Content-Type': 'text/plain; charset=utf-8',
@@ -66,7 +88,7 @@ async function sendIndex(res, root, method) {
     res.end();
     return;
   }
-  createReadStream(file).pipe(res);
+  streamFile(file, res);
 }
 
 /**
@@ -104,7 +126,7 @@ export async function serveStatic(req, res, root) {
     info = null;
   }
 
-  if (info?.isFile()) {
+  if (info?.isFile() && (await isReadable(candidate))) {
     const ext = path.extname(candidate).toLowerCase();
     const immutable = pathname.startsWith('/assets/');
     const headers = {
@@ -119,7 +141,7 @@ export async function serveStatic(req, res, root) {
       res.end();
       return true;
     }
-    createReadStream(candidate).pipe(res);
+    streamFile(candidate, res);
     return true;
   }
 

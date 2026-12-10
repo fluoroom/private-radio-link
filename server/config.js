@@ -72,7 +72,7 @@ export const config = {
   tlsCert: process.env.TLS_CERT || '',
   tlsKey: process.env.TLS_KEY || '',
   iceServers: normalizeIceServers(),
-  appVersion: '1.0.0',
+  appVersion: '1.1.0',
   roomTokenMin: 16,
   roomTokenMax: 64,
   maxWsPayload: 64 * 1024,

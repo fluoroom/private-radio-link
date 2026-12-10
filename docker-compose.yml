@@ -1,0 +1,27 @@
+services:
+  radio-link:
+    build:
+      context: .
+    image: private-radio-link:latest
+    container_name: private-radio-link
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8091:8091"
+    environment:
+      PORT: "8091"
+      HOST: "0.0.0.0"
+      # Optional TURN relay for hard NATs:
+      # TURN_URL: "turn:turn.example.com:3478"
+      # TURN_USERNAME: "prl"
+      # TURN_CREDENTIAL: "change-me"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8091/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3

@@ -309,3 +309,31 @@ test('an expired room link reports a friendly offline error', async ({ page }) =
   await expect(page.locator('#connect-btn')).toHaveText('Try again');
   await expect(page.locator('#connection-text')).toHaveText('Offline');
 });
+
+
+test('theme follows the OS or can be forced dark or light', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+
+  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+
+  await page.getByRole('button', { name: 'Light theme' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await page.screenshot({ path: 'test-results/home-light.png', fullPage: true });
+
+  await page.getByRole('button', { name: 'Follow device theme' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(html).toHaveAttribute('data-theme', 'light');
+
+  await page.goto('/client');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await page.screenshot({ path: 'test-results/client-entry-light.png', fullPage: true });
+});

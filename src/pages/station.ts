@@ -6,6 +6,7 @@ import { loadSetting, saveSetting } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { clientPath } from '../lib/router';
 import { brand, setBadge } from '../ui/chrome';
+import { themeSwitch } from '../ui/theme-switch';
 import {
   SerialPtt,
   type SerialSettings,
@@ -127,6 +128,7 @@ export function mountStation(root: HTMLElement): () => void {
     el('header', { class: 'topbar station-topbar' }, [
       brand(),
       el('div', { class: 'topbar-right' }, [
+        themeSwitch(),
         el('span', { class: 'mode-tag' }, ['STATION']),
         el('a', { class: 'topbar-link', href: '/' }, ['Exit']),
       ]),

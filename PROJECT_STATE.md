@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-10 (overnight build; user asleep)
 Repo: https://github.com/fluoroom/private-radio-link
-Status: **v1.0.0 delivered** — implemented, built, unit-tested, browser-smoke-tested, committed and pushed to `origin/main` (`3f84ab9`).
+Status: **v1.1.0 verified** — Auto/Dark/Light theming and Docker packaging on port 8091; tests green, commit/push underway.
 
 This file is the working memory for the build. README.md is the user-facing manual.
 Keep both in sync when behavior changes.
@@ -38,7 +38,7 @@ external TURN server when explicitly configured).
 | Access model | **Unguessable link only** (128-bit room token). No PIN, no approval click. |
 | Room lifetime | **New secret room every station start.** |
 | TURN | Optional, env-configured, **off by default**. If used, audio relays through that TURN server, never through this app server. |
-| Theme | **Dark tactical**, high contrast, radio-utility feel. |
+| Theme | **Auto (follows OS/browser)** by default, with explicit **Dark tactical** and **Light** palettes. Three-state switch on home/station/client; persisted locally. |
 | Client filter | **Presets + noise reduction**: Off / Voice / Narrow / CW + NR toggle. |
 
 ---
@@ -48,6 +48,7 @@ external TURN server when explicitly configured).
 ### In scope
 
 - Landing page with the two modes.
+- Auto / Dark / Light theme (follows OS by default) across every screen.
 - Station: audio input/output device pickers; live input meter; adaptive noise
   squelch for direct-discriminator audio; serial PTT with DTR/RTS, baud rate,
   invert; manual PTT test; QR + copyable client URL; session/guest status; local
@@ -58,8 +59,9 @@ external TURN server when explicitly configured).
   devices and connection path, keep-screen-awake, haptics, no hot mic off PTT.
 - Signaling server: rooms, host/guest pairing, SDP/ICE relay, cleanup, ping/pong.
 - Cloudflare-friendly: relative URLs, WSS, no assumptions about inbound port.
-- Tests: unit tests for squelch math and rooms; Playwright smoke test with fake
-  media devices and a mocked Web Serial port; screenshots reviewed for polish.
+- Docker multi-stage image and Compose file serving on port **8091**.
+- Tests: unit tests for squelch math and rooms; Playwright smoke tests with fake
+  media devices, a mocked Web Serial port, and theme switching.
 - Docs and deployment instructions.
 
 ### Out of scope
@@ -78,6 +80,7 @@ external TURN server when explicitly configured).
 ```
                    HTTPS (static + WS signaling only)
  Phone / laptop  ─────────────────────────────────────►  Cloudflare  ──►  Node :8787
+                                                                             (Docker :8091)
  (client)                                                               ├── dist/ SPA
      │                                                                   ├── /ws  signaling
      │                                                                   ├── /api/rtc
@@ -107,11 +110,16 @@ tsconfig.json
 index.html
 public/favicon.svg
 public/manifest.webmanifest
+public/theme-init.js       pre-paint theme bootstrap
+Dockerfile
+ docker-compose.yml       port 8091
+.dockerignore
 src/
   main.ts                 boot + router
-  styles.css              all app styles
+  styles.css              dark + light themes, all app styles
   lib/
     dom.ts                small DOM helpers
+    theme.ts              auto/dark/light preference, OS listener
     router.ts             path parsing
     icons.ts              inline SVG icons
     signaling.ts          typed WebSocket client
@@ -137,6 +145,9 @@ server/
   config.js               env parsing, ICE config
 scripts/
   dev.mjs                 runs vite + node server together
+public/theme-init.js
+Dockerfile
+docker-compose.yml
 tests/
   squelch.test.ts
   rooms.test.ts
@@ -316,7 +327,7 @@ Environment variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `PORT` | `8787` | HTTP listen port |
+| `PORT` | `8787` (`8091` in Docker) | HTTP listen port |
 | `HOST` | `0.0.0.0` | bind address |
 | `TLS_CERT` / `TLS_KEY` | unset | optional direct HTTPS (otherwise plain HTTP behind Cloudflare/proxy) |
 | `ICE_SERVERS` | built-in STUN | JSON array of RTCIceServer objects |
@@ -334,17 +345,18 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 1. `npm run typecheck`, unit tests, production build.
 2. Start server; curl `/healthz`, `/api/rtc`, SPA routes, asset caching, 404 for
    missing assets.
-3. Playwright with Chromium fake media:
+3. Docker build + run, health check on port 8091, HTTP smoke.
+4. Playwright with Chromium fake media and theme switching:
    - Landing renders both modes.
    - Mocked Web Serial: connect, key with DTR/RTS, invert, cleanup.
    - Station start → QR/link appears, WS hosted.
    - Client join → WebRTC connects, audio tracks present, status arrives.
    - PTT down/up → serial `setSignals` calls; release/cleanup unkeys.
    - Mobile viewport screenshots reviewed.
-4. Visual screenshot review with `read_image`.
-5. Check console errors, network failures, CSP violations.
-6. Confirm no accidental audio proxying in code (server has no media handling).
-7. Commit, push to `origin/main` (gh authenticated as fluoroom).
+5. Visual screenshot review with `read_image` in both themes.
+6. Check console errors, network failures, CSP violations.
+7. Confirm no accidental audio proxying in code (server has no media handling).
+8. Commit, push to `origin/main` (gh authenticated as fluoroom).
 
 ---
 
@@ -368,8 +380,12 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 - [x] Unit tests green, typecheck green, build green
 - [x] Playwright installed; e2e smoke green; screenshots reviewed
 - [x] README finalized with real commands and test instructions
-- [x] Commit + push (`3f84ab9`)
-- [x] Final report for the user (callsign still needed, Cloudflare/TURN notes)
+- [x] Auto/Dark/Light theme system, OS listener, pre-paint bootstrap
+- [x] Light palette and theme controls on every screen
+- [x] Dockerfile + docker-compose on port 8091
+- [x] Docker image built, run, health-checked, and browser-smoke-tested
+- [ ] Commit + push v1.1.0
+- [ ] Final report for the user (callsign still needed, Cloudflare/TURN/Docker notes)
 
 ---
 
@@ -380,14 +396,20 @@ Run on 2026-12-10 (America/Buenos_Aires):
 - `npm run typecheck` — clean.
 - `npm test` — **21 unit tests passing** (squelch math/adaptation/hold/manual,
   spectral flatness, room validation/lifecycle/signaling/cleanup).
-- `npm run build` — Vite production build, ~113 kB JS / ~34 kB CSS before gzip.
-- `npm run test:e2e` — **4 Playwright tests passing**:
+- `npm run build` — Vite production build, ~116 kB JS / ~47 kB CSS before gzip.
+- `npm run test:e2e` — **5 Playwright tests passing**:
   1. landing + client link-entry screens render;
   2. station starts audio and QR, fake serial connects, client joins over WebRTC,
      PTT keys both RTS+DTR, audio levels move in both directions, release unkeys,
      filter/NR/settings work, end session closes serial and disables client PTT;
   3. client PTT stays disabled/“PTT offline” until station serial is connected;
-  4. expired room link produces a friendly offline error.
+  4. expired room link produces a friendly offline error;
+  5. Auto/Dark/Light theme switch, persistence, and live OS changes.
+- Docker image (`node:22-alpine`, multi-stage) built, run as non-root on **8091**,
+  health status reached `healthy`, `/healthz`, `/api/rtc`, SPA, hashed assets,
+  `theme-init.js`, and browser theme switching all verified with zero console errors.
+- A missing/unreadable static file no longer crashes the server (found while testing
+  Docker file ownership; static streaming errors are handled).
 - Dev mode verified: Vite `:5173`, signaling `:8787`, `/api`, `/healthz`,
   and `/ws` proxying all work.
 - Server smoke tested for `/healthz`, `/api/rtc`, SPA fallback, missing asset 404,
@@ -399,7 +421,9 @@ Run on 2026-12-10 (America/Buenos_Aires):
 - Serial-unplug handling: Web Serial `disconnect` event releases PTT state and
   surfaces the error.
 - No browser console errors or CSP violations in the e2e runs.
-- Published to `https://github.com/fluoroom/private-radio-link` on `main`.
+- Published to `https://github.com/fluoroom/private-radio-link` on `main`
+  (v1.0.0 at `3f84ab9`; v1.1.0 commit follows). v1.1.0 adds Auto/Dark/Light theming
+  and Docker packaging on port 8091.
 
 ### Known limitations
 

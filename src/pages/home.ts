@@ -1,6 +1,7 @@
 import { el } from '../lib/dom';
 import { icon } from '../lib/icons';
 import { brand } from '../ui/chrome';
+import { themeSwitch } from '../ui/theme-switch';
 
 function modeCard(options: {
   href: string;
@@ -36,6 +37,7 @@ export function mountHome(root: HTMLElement): () => void {
     el('header', { class: 'topbar' }, [
       brand(),
       el('div', { class: 'topbar-right' }, [
+        themeSwitch(),
         el('span', { class: 'secure-pill' }, [el('span', { class: 'dot dot-green' }), 'peer-to-peer audio']),
       ]),
     ]),

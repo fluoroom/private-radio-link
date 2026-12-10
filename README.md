@@ -8,6 +8,8 @@ EchoLink, but one station, one link, no accounts, and no audio touching your ser
   and feeds the client's voice into the radio's TX input.
 - **Client mode** is a tidy mobile screen with a big push-to-talk button, volume,
   mic gain, filter presets, and noise reduction. Open it from a QR code.
+- **Theme:** follows the OS/browser by default, with explicit **Auto / Dark / Light**
+  choices on every screen.
 - **Audio is peer-to-peer WebRTC.** The Node process only serves the app and relays
   signaling. There is no audio proxying/recording on your server. An optional TURN
   server can relay media when direct P2P fails, but that is not this app server.
@@ -59,6 +61,35 @@ uses relative URLs everywhere, so no hostname configuration is needed inside the
 app. **Open the station page via the public HTTPS URL** so the QR/link works from
 other devices (or set a custom base URL in the station link panel).
 
+### Docker (port 8091)
+
+The included image runs the web and signaling server only. The radio hardware stays
+in the station browser on the host, so no `/dev/snd`, USB passthrough, or privileged
+container is required.
+
+```bash
+docker compose up -d --build
+```
+
+Then open:
+
+- `http://localhost:8091/station` on the station computer
+- `http://localhost:8091/` for the mode chooser
+
+Point Cloudflare/your tunnel at host port **8091**. Logs with
+`docker compose logs -f`; stop with `docker compose down`.
+
+To build and run without Compose:
+
+```bash
+docker build -t private-radio-link:latest .
+docker run -d --name private-radio-link --restart unless-stopped \
+  -p 8091:8091 private-radio-link:latest
+```
+
+Optional TURN environment variables can be added under `environment:` in
+`docker-compose.yml`. The container's internal port is also 8091 (`PORT=8091`).
+
 ### Development
 
 ```bash
@@ -72,8 +103,9 @@ npm run build
 `npm run dev` opens the Vite dev server. Use `http://localhost:5173/station`.
 Web Serial requires a secure context; localhost is accepted by Chrome.
 
-The browser tests use Playwright Chromium, fake media, a generated test tone, and a
-mocked Web Serial port. Install the browser once with:
+The browser tests use Playwright Chromium, fake media, a generated test tone,
+a mocked Web Serial port, and explicit dark/light theme checks. Install the browser
+once with:
 
 ```bash
 npx playwright install chromium
@@ -102,6 +134,9 @@ The station can stay live while no client is connected. When a client leaves, PT
 is released, audio stops, and the room waits for the next connection. **End session**
 closes the room and stops audio. The link changes every time a station session
 starts.
+
+The top bar has a three-way **Auto / Dark / Light** theme control. Auto follows the
+OS/browser and updates live when the system theme changes.
 
 ### Noise squelch for direct-discriminator audio
 
@@ -149,8 +184,9 @@ Scan the QR from the station, or open the posted `/c/<room>` link.
 4. Controls: **Volume**, **Mic gain**, **Filter** presets (Off/Voice/Narrow/CW), and
    **NR**. Filter and NR shape the received radio audio; mic gain shapes your
    transmitted voice.
-5. The settings gear lets you choose microphone/output devices and see whether the
-   media path is direct or relayed. Safari/iOS uses the system output route.
+5. The settings gear lets you choose microphone/output devices, switch the theme,
+   and see whether the media path is direct or relayed. Safari/iOS uses the system
+   output route.
 
 PTT is disabled when the station reports that serial PTT is not ready. The mic track
 is muted whenever you are not holding PTT. The screen is kept awake while connected
@@ -223,6 +259,8 @@ reverse proxy) handle HTTPS.
   WebSocket check.
 - If the station page is opened via `http://localhost`, its default link is localhost.
   Open it through the public hostname or use the station's link-base override.
+- Docker Compose publishes **8091**; point the Cloudflare origin/tunnel there instead
+  of the development port 8787.
 
 ---
 
