@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-10 (overnight build; user asleep)
 Repo: https://github.com/fluoroom/private-radio-link
-Status: **v1.0.0 complete** — implemented, built, unit-tested, browser-smoke-tested; commit/push pending.
+Status: **v1.0.0 delivered** — implemented, built, unit-tested, browser-smoke-tested, committed and pushed to `origin/main` (`3f84ab9`).
 
 This file is the working memory for the build. README.md is the user-facing manual.
 Keep both in sync when behavior changes.
@@ -368,8 +368,8 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 - [x] Unit tests green, typecheck green, build green
 - [x] Playwright installed; e2e smoke green; screenshots reviewed
 - [x] README finalized with real commands and test instructions
-- [ ] Commit + push (in progress)
-- [ ] Final report for the user (callsign still needed, Cloudflare/TURN notes)
+- [x] Commit + push (`3f84ab9`)
+- [x] Final report for the user (callsign still needed, Cloudflare/TURN notes)
 
 ---
 
@@ -399,6 +399,7 @@ Run on 2026-12-10 (America/Buenos_Aires):
 - Serial-unplug handling: Web Serial `disconnect` event releases PTT state and
   surfaces the error.
 - No browser console errors or CSP violations in the e2e runs.
+- Published to `https://github.com/fluoroom/private-radio-link` on `main`.
 
 ### Known limitations
 
