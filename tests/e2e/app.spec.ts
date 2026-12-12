@@ -123,6 +123,43 @@ test('no horizontal scroll at phone, tablet and desktop widths', async ({ page }
   }
 });
 
+test('station fits 1920x1080 without page or panel scrolling', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 1920, height: 1080 },
+    permissions: ['microphone'],
+  });
+  const page = await context.newPage();
+  await installFakeSerial(page);
+  const errors = collectErrors(page, 'station-1920');
+
+  for (const path of ['/', '/client']) {
+    await page.goto(path);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollHeight - window.innerHeight,
+    );
+    expect(overflow, `${path} scrolls at 1920x1080`).toBeLessThanOrEqual(1);
+  }
+
+  await page.goto('/station');
+  await page.locator('#station-name').fill('Test Station');
+  await page.locator('#btn-start').click();
+  await expect(page.locator('#session-live')).toBeVisible({ timeout: 20_000 });
+  await page.locator('#btn-serial').click();
+  await expect(page.locator('#serial-badge')).toContainText(/ready/i, { timeout: 10_000 });
+
+  const layout = await page.evaluate(() => ({
+    pageOverflow: document.documentElement.scrollHeight - window.innerHeight,
+    panels: [...document.querySelectorAll<HTMLElement>('.panel')]
+      .filter((panel) => panel.scrollHeight > panel.clientHeight + 1)
+      .map((panel) => panel.className),
+  }));
+  expect(layout.pageOverflow, 'station page scrolls at 1920x1080').toBeLessThanOrEqual(1);
+  expect(layout.panels, 'station panels overflow at 1920x1080').toEqual([]);
+  await page.screenshot({ path: 'test-results/station-1920.png', fullPage: false });
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test('landing page presents both modes', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Your radio/ })).toBeVisible();

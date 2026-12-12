@@ -42,7 +42,7 @@ external TURN server when explicitly configured).
 | Theme | **Auto (follows OS/browser)** by default, with explicit **Dark tactical** and **Light** palettes. Three-state switch on home/station/client; persisted locally. |
 | Language | **Auto-detect Spanish, else English.** All UI copy, statuses, errors and toasts localized. `?lang=es|en` only as an explicit override. |
 | Client filter | **Removed (2026-12-12).** Client keeps Volume + Mic gain only; the station's receiver band-pass is the single voice filter. |
-| UI scale | Mobile-first type (16 px base), ≥44 px touch targets, fixed-width range readouts, three-column desktop station console. |
+| UI scale | Classic 2000s desktop look (system fonts, bevels, navy title bars). 14 px base (15 px at 1920 and on phones), 36 px phone controls, fixed-width range readouts, centered 1400 px station window that fits 1920×1080 without scroll. |
 
 ---
 
@@ -308,15 +308,15 @@ getUserMedia(mic; AGC off, NS+EC on)
 
 ## 9. UX notes
 
-- Station is a three-column console on desktop (Session · Radio audio · PTT +
-  transmit path), a single column below 1101 px. Advanced squelch lives in a
-  disclosure so the daily controls stay quiet without losing features.
-- Client is mobile-first, uses `100dvh` and safe-area insets; PTT is the visual
-  anchor (up to 330 px), status above, two 44 px sliders below. At ≥900 px it becomes
-  a two-column PTT + controls layout instead of a stretched phone column.
-- Desktop and phone both use the same type scale (16 px body, 13–15 px supporting
-  copy); the old 9–11 px labels are gone.
-- Range controls are a header row (label + fixed 8ch tabular readout) over a
+- Station is a centered 1400 px window with a three-column console at ≥1101 px
+  (Session · Radio audio · PTT + Client audio), stacked below. At 1920×1080 neither
+  the page nor any panel scrolls. Advanced squelch lives in a disclosure so the
+  daily controls stay quiet without losing features.
+- Client is full-screen on phones and a centered window at ≥820 px; PTT is a large
+  beveled rectangle with a linear RX level bar, status above, Volume/Mic gain below.
+- Desktop and phone use a 14 px base (15 px at 1920/phone), 12–13 px labels; the old
+  9–11 px labels are gone.
+- Range controls are a header row (label + fixed-width Courier readout) over a
   full-width track, so the thumb never moves under the finger during a value change.
 - Client control screen only appears after a successful tap-to-connect, which also
   satisfies audio/mic gesture requirements.
@@ -421,19 +421,20 @@ Run on 2026-12-12 (America/Buenos_Aires):
   inverse, gate attack/release envelope, spectral flatness, Opus bitrate, room
   validation/lifecycle/signaling/cleanup, Spanish translation coverage and
   placeholder integrity).
-- `npm run build` — Vite production build, ~296 kB JS / ~36 kB CSS before gzip.
-- `npm run test:e2e` — **8 Playwright tests passing**:
+- `npm run build` — Vite production build, ~296 kB JS / ~30 kB CSS before gzip.
+- `npm run test:e2e` — **9 Playwright tests passing**:
   1. Spanish browser gets `lang="es"` and Spanish home/station/client copy;
   2. no horizontal scroll on home/station/client at 360/390/768/1440;
-  3. landing + client link-entry screens render;
-  4. station starts audio and QR, fake serial connects, client joins over WebRTC,
+  3. station at 1920×1080 has no page or panel scroll after audio/serial start;
+  4. landing + client link-entry screens render;
+  5. station starts audio and QR, fake serial connects, client joins over WebRTC,
      PTT keys both RTS+DTR, audio levels move in both directions, release unkeys,
      inverse squelch swaps the threshold/floor UI, sliders keep their width while
      the value changes, end session closes serial and disables client PTT;
-  5. client PTT stays disabled/“PTT offline” until station serial is connected;
-  6. expired room link produces a friendly offline error;
-  7. Auto/Dark/Light theme switch, persistence, and live OS changes;
-  8. two clients share the room, hear each other, and key one at a time.
+  6. client PTT stays disabled/“PTT offline” until station serial is connected;
+  7. expired room link produces a friendly offline error;
+  8. Auto/Dark/Light theme switch, persistence, and live OS changes;
+  9. two clients share the room, hear each other, and key one at a time.
 - Docker image (`node:22-alpine`, multi-stage) built, run as non-root on **8091**,
   health status reached `healthy`, `/healthz`, `/api/rtc`, SPA, hashed assets,
   `theme-init.js`, and browser theme switching all verified with zero console errors.
@@ -516,15 +517,22 @@ Run on 2026-12-12 (America/Buenos_Aires):
   keeps the key up until the inbound stream has been silent for 12 ticks (~0.5 s),
   so the delayed tail is transmitted in full. Fixes both the early unkey and the
   clipped tail on high-jitter links. Covered by the existing PTT e2e tests.
-- UI overhaul: new tokens and a mobile-first scale (16 px body, 13–15 px support
-  copy, no 9–11 px labels), Bricolage Grotesque display + Inter body self-hosted
-  under `public/fonts`, 44 px touch targets, 8/12/18/24 px radius scale, solid
-  surfaces, visible focus rings and reduced-motion support. Station becomes a
-  three-column console (Session · Radio audio · PTT + Transmit path) at ≥1101 px and
-  a single column below; advanced squelch/timing controls live in a disclosure.
-  Client becomes two columns at ≥900 px and keeps the PTT as the visual anchor on
-  phones. Range controls are header-row + full-width track with a fixed 8ch tabular
-  readout, fixing the resize/feedback loop reported on the phone.
+- Classic 2000s UI reset (2026-12-12, latest): system Tahoma/Verdana only (webfonts
+  and `public/fonts` removed), gray `#d4d0c8` faces, navy gradient title bars,
+  two-tone bevel borders, square corners, blue underlined links, sunken fields and
+  green progress-bar meters. No rounded cards, pills, glass, large shadows or modern
+  display type. Light and dark use the same classic vocabulary (dark is a charcoal
+  Windows-scheme variant).
+- Viewport fit: the station is a centered **1400 px** window; at 1920×1080 the page
+  and every panel have zero overflow (Playwright asserts `scrollHeight` and panel
+  scroll). The window is three columns at ≥1101 px and stacked below. Home is a
+  centered 1100 px window; client is a centered window on desktop and full-screen on
+  phones. The console is 520–600 px tall, so an entire 1080p screen no longer
+  scrolls to see the session, squelch and PTT controls.
+- Readability: 14 px base (15 px at 1920, 15 px on phones), 12–13 px labels, 27–30 px
+  desktop buttons and 36 px phone buttons; the PTT is a large beveled rectangle with
+  a linear RX level bar. Range controls keep the fixed-width readout over a
+  full-width track, fixing the resize/feedback loop reported earlier.
 - Localization: `src/lib/i18n.ts` + `src/lib/i18n-es.ts`. Language is detected from
   `navigator.languages` (Spanish if any starts with `es`, otherwise English);
   `?lang=es|en` overrides for a link. `<html lang>`, titles and descriptions are

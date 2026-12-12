@@ -143,11 +143,16 @@ OS/browser and updates live when the system theme changes.
 
 ### Language and layout
 
-The interface is responsive from a 360 px phone to a wide desktop. Controls use a
-fixed-width value readout above a full-width slider, so changing `3 ms` to `25 ms`
-(or `75` to `100`) never resizes the track under your finger. Touch targets are at
-least 44 px, and the station console becomes a three-column layout on desktop
-(session · radio audio · PTT/transmit path) and a single column on narrow screens.
+The interface uses a deliberately classic 2000s desktop style: system Tahoma/Verdana
+type, gray beveled controls, navy title bars, square corners and no webfonts or CDNs.
+The station is a centered console window that fits **1920 × 1080 without page or panel
+scrolling** (verified in Playwright); it is three columns at ≥1101 px (session · radio
+audio · PTT/transmit path) and a single column on tablets and phones. The client is a
+centered window on desktop and a full-screen layout on phones.
+
+Controls use a fixed-width value readout above a full-width slider, so changing
+`3 ms` to `25 ms` (or `75` to `100`) never resizes the track under your finger. Touch
+targets are at least 36 px on phones, and nothing relies on hover.
 
 Spanish is selected automatically when `navigator.languages` starts with `es`;
 everything else gets English. Use `?lang=es` or `?lang=en` to force a language, for
