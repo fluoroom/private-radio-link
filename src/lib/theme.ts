@@ -11,7 +11,7 @@ const THEME_COLORS: Record<ResolvedTheme, string> = {
 let initialized = false;
 
 export function getThemePreference(): ThemePreference {
-  const value = loadSetting<unknown>('theme', 'system');
+  const value = loadSetting<unknown>('theme', 'light');
   return value === 'dark' || value === 'light' ? value : 'system';
 }
 

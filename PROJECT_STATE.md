@@ -39,7 +39,7 @@ external TURN server when explicitly configured).
 | Access model | **Unguessable link only** (128-bit room token). No PIN, no approval click. |
 | Room lifetime | **New secret room every station start.** |
 | TURN | Optional, env-configured, **off by default**. If used, audio relays through that TURN server, never through this app server. |
-| Theme | **Auto (follows OS/browser)** by default, with explicit **Dark tactical** and **Light** palettes. Three-state switch on home/station/client; persisted locally. |
+| Theme | **Classic light gray** by default (2000s look), with explicit **Auto (follows OS)** and a charcoal **Dark** classic scheme. Three-state switch on home/station/client; persisted locally. |
 | Language | **Auto-detect Spanish, else English.** All UI copy, statuses, errors and toasts localized. `?lang=es|en` only as an explicit override. |
 | Client filter | **Removed (2026-12-12).** Client keeps Volume + Mic gain only; the station's receiver band-pass is the single voice filter. |
 | UI scale | Classic 2000s desktop look (system fonts, bevels, navy title bars). 14 px base (15 px at 1920 and on phones), 36 px phone controls, fixed-width range readouts, centered 1400 px station window that fits 1920×1080 without scroll. |

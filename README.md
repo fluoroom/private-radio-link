@@ -8,7 +8,7 @@ EchoLink, but one station, one link, a small room, no accounts, and no audio tou
   and feeds the client's voice into the radio's TX input.
 - **Client mode** is a tidy mobile-first screen with a big push-to-talk button,
   volume and mic gain. Open it from a QR code.
-- **Theme:** follows the OS/browser by default, with explicit **Auto / Dark / Light**
+- **Theme:** classic light gray by default, with explicit **Auto / Dark / Light**
   choices on every screen.
 - **Language:** Spanish when the browser prefers Spanish, English otherwise
   (`?lang=es` / `?lang=en` forces one). Every screen, status, error and toast is localized.

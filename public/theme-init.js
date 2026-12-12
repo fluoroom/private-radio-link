@@ -1,11 +1,11 @@
 (function () {
   try {
-    var stored = 'system';
+    var stored = 'light';
     try {
       var raw = localStorage.getItem('prl:theme');
       if (raw) stored = JSON.parse(raw);
     } catch (error) {
-      stored = 'system';
+      stored = 'light';
     }
     var preference = stored === 'dark' || stored === 'light' ? stored : 'system';
     var prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
@@ -31,6 +31,6 @@
       : languages.some(function (language) { return /^es\b/i.test(language); });
     document.documentElement.lang = spanish ? 'es' : 'en';
   } catch (error) {
-    /* A dark default is still usable if storage or matchMedia are unavailable. */
+    /* The classic light scheme is the safe default if storage is unavailable. */
   }
 })();
