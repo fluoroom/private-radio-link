@@ -1,5 +1,5 @@
 import { t } from './i18n';
-import { getOpusBitrateKbps, tuneOpusSdp } from './audio/bitrate';
+import { getOpusBitrateKbps, getOpusDtxEnabled, tuneOpusSdp } from './audio/bitrate';
 
 const FALLBACK_ICE: RTCIceServer[] = [
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
@@ -103,7 +103,7 @@ export class PeerLink {
     const offer = await this.pc.createOffer();
     await this.pc.setLocalDescription({
       type: offer.type,
-      sdp: tuneOpusSdp(offer.sdp ?? '', getOpusBitrateKbps()),
+      sdp: tuneOpusSdp(offer.sdp ?? '', getOpusBitrateKbps(), getOpusDtxEnabled()),
     });
     if (!this.pc.localDescription?.sdp) throw new Error(t('Could not create the WebRTC offer.'));
     this.callbacks.onSignal({ kind: 'offer', sdp: this.pc.localDescription.sdp });
@@ -131,7 +131,7 @@ export class PeerLink {
     const answer = await this.pc.createAnswer();
     await this.pc.setLocalDescription({
       type: answer.type,
-      sdp: tuneOpusSdp(answer.sdp ?? '', getOpusBitrateKbps()),
+      sdp: tuneOpusSdp(answer.sdp ?? '', getOpusBitrateKbps(), getOpusDtxEnabled()),
     });
     if (!this.pc.localDescription?.sdp) throw new Error(t('Could not create the WebRTC answer.'));
     this.callbacks.onSignal({ kind: 'answer', sdp: this.pc.localDescription.sdp });

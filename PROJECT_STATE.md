@@ -1,6 +1,6 @@
 # Private Radio Link — Project State
 
-Last updated: 2026-12-12 (Material UI, localization, inverse squelch)
+Last updated: 2026-12-12 (Material UI, DTX, timing, localization)
 Repo: https://github.com/fluoroom/private-radio-link
 Status: **v1.1.0 delivered** plus multi-client, discriminator squelch and the
 Material/localized UI overhaul — tests green.
@@ -43,6 +43,7 @@ external TURN server when explicitly configured).
 | Language | **Auto-detect Spanish, else English.** All UI copy, statuses, errors and toasts localized. `?lang=es|en` only as an explicit override. |
 | Client filter | **Removed (2026-12-12).** Client keeps Volume + Mic gain only; the station's receiver band-pass is the single voice filter. |
 | Timing | Three independent values: **look-ahead while squelch closed** (80 ms), **look-ahead while squelch open** (80 ms) and **PTT/TX pre-roll** (120 ms). Persisted as `station.squelch.lookaheadMs`, `station.squelch.openLookaheadMs` and `station.pttPreRollMs`. |
+| DTX | **Opus silence suppression**, per-uplink toggle (**Station DTX** / **My DTX**), default **on**. `usedtx=1` in the local SDP; applies on the next connection. |
 | UI scale | Simple Material layout (self-hosted Roboto, cards, elevation, filled/outlined buttons). 14 px base, 40 px controls, fixed-width range readouts, 1600 px station console that fits 1920×1080 without page/panel scroll. |
 
 ---
@@ -419,26 +420,27 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 Run on 2026-12-12 (America/Buenos_Aires):
 
 - `npm run typecheck` — clean.
-- `npm test` — **53 unit tests passing** (squelch math/adaptation/hold/manual/
+- `npm test` — **55 unit tests passing** (squelch math/adaptation/hold/manual/
   inverse, gate attack/release envelope, closed/open look-ahead selection, PTT pre-roll
-  snapping/clamping, spectral
+  snapping/clamping, Opus DTX SDP, spectral
   flatness, Opus bitrate, room validation/lifecycle/signaling/cleanup, Spanish
   translation coverage and placeholder integrity).
-- `npm run build` — Vite production build, ~300 kB JS / ~29.5 kB CSS before gzip.
-- `npm run test:e2e` — **10 Playwright tests passing**:
+- `npm run build` — Vite production build, ~302 kB JS / ~29.4 kB CSS before gzip.
+- `npm run test:e2e` — **11 Playwright tests passing**:
   1. Spanish browser gets `lang="es"` and Spanish home/station/client copy;
   2. no horizontal scroll on home/station/client at 360/390/768/1440;
   3. station at 1920×1080 has no page or panel scroll after audio/serial start;
   4. RX closed/open look-ahead and PTT pre-roll are independent and persist;
-  5. landing + client link-entry screens render;
-  6. station starts audio and QR, fake serial connects, client joins over WebRTC,
+  5. DTX defaults to on, can be disabled, and persists across reload;
+  6. landing + client link-entry screens render;
+  7. station starts audio and QR, fake serial connects, client joins over WebRTC,
      PTT keys both RTS+DTR, audio levels move in both directions, release unkeys,
      inverse squelch swaps the threshold/floor UI, sliders keep their width while
      the value changes, end session closes serial and disables client PTT;
-  7. client PTT stays disabled/“PTT offline” until station serial is connected;
-  8. expired room link produces a friendly offline error;
-  9. Auto/Dark/Light theme switch, persistence, and live OS changes;
-  10. two clients share the room, hear each other, and key one at a time.
+  8. client PTT stays disabled/“PTT offline” until station serial is connected;
+  9. expired room link produces a friendly offline error;
+  10. Auto/Dark/Light theme switch, persistence, and live OS changes;
+  11. two clients share the room, hear each other, and key one at a time.
 - Docker image (`node:22-alpine`, multi-stage) built, run as non-root on **8091**,
   health status reached `healthy`, `/healthz`, `/api/rtc`, SPA, hashed assets,
   `theme-init.js`, and browser theme switching all verified with zero console errors.
@@ -502,12 +504,17 @@ Run on 2026-12-12 (America/Buenos_Aires):
   message, and stops the stream on unmount/navigation. Server
   `Permissions-Policy` now allows `camera=(self)`. Covered by the entry e2e
   assertions.
-- Opus bitrate: `OPUS_BITRATE_OPTIONS_KBPS` (12–64) and
-  `DEFAULT_OPUS_BITRATE_KBPS = 32` in `src/lib/audio/bitrate.ts`, with a runtime
-  variable persisted in `audio.opusBitrateKbps`. `tuneOpusSdp()` adds/replaces
-  `maxaveragebitrate` on the Opus fmtp line of the local offer and answer; verified
-  in Chromium that both local SDPs carry `maxaveragebitrate=32000`. Selectable in
-  the station panel and the client settings; applies on the next connection.
+- Opus bitrate / DTX: `OPUS_BITRATE_OPTIONS_KBPS` (12–64) and
+  `DEFAULT_OPUS_BITRATE_KBPS = 32` in `src/lib/audio/bitrate.ts`, persisted in
+  `audio.opusBitrateKbps`. `tuneOpusSdp()` adds/replaces `maxaveragebitrate` **and**
+  `usedtx=<0|1>` on the Opus fmtp line of the local offer and answer. DTX is
+  configurable per uplink (`audio.opusDtx`, default **on**): **Station DTX** in the
+  station's Client audio panel, **My DTX** in client settings. It is negotiated at
+  connection time, so changing it applies on the next connect; RTP/ICE never
+  renegotiate. Chromium loopback measurement over 6 s of digital silence:
+  **10,500 bytes / 303 packets without DTX vs 504 bytes / 31 packets with DTX**.
+  Comfort-noise/keepalive packets remain, so silence is cheap but not zero. Covered
+  by unit SDP tests and a persistence e2e.
 - Multi-client rooms: the registry holds a guest map with per-guest ids; the host
   addresses signaling with `to`, guests are tagged with `from`. The station keeps one
   `PeerLink` and one `ClientMix` per client, mixes the radio plus every *other*

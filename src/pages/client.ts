@@ -16,7 +16,9 @@ import { friendlyMediaError, listAudioDevices } from '../lib/audio/station-audio
 import {
   OPUS_BITRATE_OPTIONS_KBPS,
   getOpusBitrateKbps,
+  getOpusDtxEnabled,
   setOpusBitrateKbps,
+  setOpusDtxEnabled,
 } from '../lib/audio/bitrate';
 import { PeerLink, loadIceServers, type PeerCallbacks, type PeerSignal } from '../lib/peer';
 import { SignalClient, signalingUrl, type ServerMessage } from '../lib/signaling';
@@ -263,6 +265,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     micSelect: $<HTMLSelectElement>('#mic-select'),
     outputSelect: $<HTMLSelectElement>('#output-select'),
     bitrateSelect: $<HTMLSelectElement>('#bitrate-select'),
+    dtxToggle: $<HTMLInputElement>('#dtx-toggle'),
     outputNote: $<HTMLElement>('#output-note'),
     pathValue: $<HTMLElement>('#path-value'),
     dialogStation: $<HTMLElement>('#dialog-station'),
@@ -426,6 +429,14 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         ]),
         el('p', { class: 'hint' }, [
           t('Opus bitrate cap for your microphone; it applies on the next connect. The stream clock stays 48 kHz.'),
+        ]),
+        el('label', { class: 'switch' }, [
+          el('input', { id: 'dtx-toggle', type: 'checkbox' }),
+          el('span', { class: 'switch-track' }),
+          el('span', {}, [t('My DTX (silence suppression)')]),
+        ]),
+        el('p', { class: 'hint' }, [
+          t('Stops sending voice frames during silence; applies on the next connection.'),
         ]),
         el('div', { class: 'field theme-field' }, [
           el('span', {}, [t('Theme')]),
@@ -1161,10 +1172,15 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
   });
 
   ui.bitrateSelect.value = String(getOpusBitrateKbps());
+  ui.dtxToggle.checked = getOpusDtxEnabled();
   ui.bitrateSelect.addEventListener('change', () => {
     const kbps = setOpusBitrateKbps(Number(ui.bitrateSelect.value));
     ui.bitrateSelect.value = String(kbps);
     toast(t('Uplink bitrate capped at {kbps} kbps; applied on the next connect.', { kbps }), 'info');
+  });
+  ui.dtxToggle.addEventListener('change', () => {
+    setOpusDtxEnabled(ui.dtxToggle.checked);
+    toast(t('DTX updated; applies on the next connection.'), 'info');
   });
 
   ui.micSelect.addEventListener('change', () => {

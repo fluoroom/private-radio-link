@@ -484,6 +484,17 @@ bitrate** in the station's Radio audio panel and in the client settings — with
 options 12/16/20/24/32/40/48/64 kbps and a default of **32 kbps**. A change applies
 to the next connection.
 
+**Silence suppression (Opus DTX)** is on by default and is written as `usedtx=1` on
+the same fmtp line. When the squelch is closed (station uplink) or PTT is released
+(client uplink), the stream stops sending voice frames; RTP/ICE stay connected, so
+there is no renegotiation. Each device has its own toggle — **Station DTX** in the
+station's Client audio panel and **My DTX** in the client settings — stored locally
+and applied on the next connection. In a Chromium loopback test, 6 s of digital
+silence used **10,500 bytes / 303 packets without DTX** and **504 bytes / 31 packets
+with DTX**. DTX still sends occasional comfort-noise/keepalive packets, so it is not
+literally zero. If a receiver's comfort noise is objectionable, turn DTX off for
+that uplink.
+
 ---
 
 ## Known limitations

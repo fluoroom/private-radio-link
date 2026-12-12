@@ -179,6 +179,15 @@ test('RX closed/open look-ahead and PTT pre-roll are independent and persist', a
   await expect(page.locator('#open-lookahead')).toHaveValue('120');
 });
 
+test('DTX can be disabled and persists', async ({ page }) => {
+  await page.goto('/station');
+  await expect(page.locator('#dtx-toggle')).toBeChecked();
+  await page.locator('label.dtx-switch').click();
+  await expect(page.locator('#dtx-toggle')).not.toBeChecked();
+  await page.reload();
+  await expect(page.locator('#dtx-toggle')).not.toBeChecked();
+});
+
 test('landing page presents both modes', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Your radio/ })).toBeVisible();

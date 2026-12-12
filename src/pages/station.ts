@@ -53,7 +53,9 @@ import {
 import {
   OPUS_BITRATE_OPTIONS_KBPS,
   getOpusBitrateKbps,
+  getOpusDtxEnabled,
   setOpusBitrateKbps,
+  setOpusDtxEnabled,
 } from '../lib/audio/bitrate';
 import { SignalClient, signalingUrl, type ServerMessage } from '../lib/signaling';
 import { PeerLink, loadIceServers, type PeerCallbacks, type PeerSignal } from '../lib/peer';
@@ -382,6 +384,7 @@ export function mountStation(root: HTMLElement): () => void {
     txDb: $<HTMLElement>('#tx-db'),
     txLatency: $<HTMLElement>('#tx-latency'),
     bitrateSelect: $<HTMLSelectElement>('#bitrate-select'),
+    dtxToggle: $<HTMLInputElement>('#dtx-toggle'),
     monitor: $<HTMLInputElement>('#monitor'),
     serialBadge: $<HTMLElement>('#serial-badge'),
     serialButton: $<HTMLButtonElement>('#btn-serial'),
@@ -412,6 +415,7 @@ export function mountStation(root: HTMLElement): () => void {
   ui.linkBase.value = storedBase;
   ui.monitor.checked = storedMonitor;
   ui.bitrateSelect.value = String(getOpusBitrateKbps());
+  ui.dtxToggle.checked = getOpusDtxEnabled();
   ui.pttPreRoll.value = String(pttPreRollMs);
   ui.baud.value = String(serialSettings.baudRate);
   ui.lineRts.checked = serialSettings.rts;
@@ -858,6 +862,16 @@ export function mountStation(root: HTMLElement): () => void {
             ),
           ),
         ]),
+      ]),
+      el('label', {
+        class: 'switch dtx-switch',
+        attrs: {
+          title: t('Stops sending voice frames during silence; applies on the next connection.'),
+        },
+      }, [
+        el('input', { id: 'dtx-toggle', type: 'checkbox' }),
+        el('span', { class: 'switch-track' }),
+        el('span', {}, [t('Station DTX (silence suppression)')]),
       ]),
       el('label', { class: 'switch monitor-switch' }, [
         el('input', { id: 'monitor', type: 'checkbox' }),
@@ -2188,6 +2202,10 @@ export function mountStation(root: HTMLElement): () => void {
     const kbps = setOpusBitrateKbps(Number(ui.bitrateSelect.value));
     ui.bitrateSelect.value = String(kbps);
     toast(t('Station bitrate capped at {kbps} kbps; applies to the next client connection.', { kbps }), 'info');
+  });
+  ui.dtxToggle.addEventListener('change', () => {
+    setOpusDtxEnabled(ui.dtxToggle.checked);
+    toast(t('DTX updated; applies on the next connection.'), 'info');
   });
 
   ui.serialButton.addEventListener('click', () => void toggleSerial());

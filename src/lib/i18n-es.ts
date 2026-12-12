@@ -309,6 +309,12 @@ export const ES: Record<string, string> = {
     'Look-ahead del squelch RX con la compuerta abierta, en milisegundos',
   'The closed look-ahead catches the start of a transmission; the open value applies while the gate is passing audio.':
     'El look-ahead cerrado captura el inicio de una transmisión; el valor abierto se aplica mientras la compuerta deja pasar audio.',
+  'Station DTX (silence suppression)': 'DTX de la estación (supresión de silencio)',
+  'My DTX (silence suppression)': 'Mi DTX (supresión de silencio)',
+  'Stops sending voice frames during silence; applies on the next connection.':
+    'Deja de enviar tramas de voz durante el silencio; se aplica en la próxima conexión.',
+  'DTX updated; applies on the next connection.':
+    'DTX actualizado; se aplica en la próxima conexión.',
   'PTT pre-roll': 'Pre-roll de PTT',
   'PTT pre-roll in milliseconds': 'Pre-roll de PTT en milisegundos',
   'Buffers client audio before the radio key. Separate from the RX squelch look-ahead.':
