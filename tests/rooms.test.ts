@@ -53,20 +53,23 @@ describe('room validation', () => {
 });
 
 describe('RoomRegistry', () => {
-  it('hosts a room and joins exactly one guest', () => {
+  it('hosts a room and joins multiple guests with distinct ids', () => {
     const { registry, host, guest } = pair();
     expect(registry.host(host, ROOM, 'LU1ABC')).toBe(true);
     expect(host.find('hosted')).toMatchObject({ t: 'hosted', room: ROOM });
     expect(registry.roomCount).toBe(1);
 
     expect(registry.join(guest, ROOM)).toBe(true);
+    const firstId = guest.find('joined')?.id as string;
     expect(guest.find('joined')).toMatchObject({ t: 'joined', name: 'LU1ABC' });
-    expect(host.find('peer-joined')).toBeTruthy();
+    expect(typeof firstId).toBe('string');
+    expect(host.find('peer-joined')).toMatchObject({ t: 'peer-joined', id: firstId });
 
     const extra = new FakeSocket();
-    expect(registry.join(extra, ROOM)).toBe(false);
-    expect(extra.find('error')).toMatchObject({ code: 'room-busy' });
-    expect(registry.clientCount).toBe(2);
+    expect(registry.join(extra, ROOM)).toBe(true);
+    const secondId = extra.find('joined')?.id as string;
+    expect(secondId).not.toBe(firstId);
+    expect(registry.clientCount).toBe(3);
   });
 
   it('rejects unknown rooms and malformed tokens', () => {
@@ -93,22 +96,28 @@ describe('RoomRegistry', () => {
     registry.host(host, ROOM, 'Station');
     registry.join(guest, ROOM);
 
+    const guestId = guest.find('joined')?.id as string;
     const offer = { kind: 'offer', sdp: 'v=0...' };
-    expect(registry.signal(host, offer)).toBe(true);
+    expect(registry.signal(host, offer, guestId)).toBe(true);
     expect(guest.last).toEqual({ t: 'signal', data: offer });
 
     const answer = { kind: 'answer', sdp: 'v=0...' };
     expect(registry.signal(guest, answer)).toBe(true);
-    expect(host.last).toEqual({ t: 'signal', data: answer });
+    expect(host.last).toEqual({ t: 'signal', data: answer, from: guestId });
+
+    // Host signaling must name a guest.
+    expect(registry.signal(host, offer)).toBe(false);
+    expect(host.last).toMatchObject({ code: 'peer-gone' });
   });
 
-  it('frees the guest slot when the client leaves and notifies the host', () => {
+  it('notifies the host with the peer id when a client leaves', () => {
     const { registry, host, guest } = pair();
     registry.host(host, ROOM, 'Station');
     registry.join(guest, ROOM);
+    const guestId = guest.find('joined')?.id as string;
     registry.leave(guest);
 
-    expect(host.find('peer-left')).toBeTruthy();
+    expect(host.find('peer-left')).toMatchObject({ t: 'peer-left', id: guestId });
     const nextGuest = new FakeSocket();
     expect(registry.join(nextGuest, ROOM)).toBe(true);
     expect(registry.roomCount).toBe(1);

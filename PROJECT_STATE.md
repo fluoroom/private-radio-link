@@ -68,7 +68,7 @@ external TURN server when explicitly configured).
 
 - Hamlib/CAT/CI-V/frequency control.
 - User accounts, database, server-side recordings or history.
-- More than one client per station at a time.
+- More than one talker at a time (one PTT at a time by design).
 - Native apps.
 - Audio recording / transcription.
 - Server-side audio relay (explicitly forbidden).
@@ -171,7 +171,7 @@ station page and re-registered after transient socket loss.
 |---|---|---|
 | host→srv | `{t:"host", room, name}` | register/re-register a room as station |
 | srv→host | `{t:"hosted", room}` | room accepted |
-| guest→srv | `{t:"join", room}` | join as the single client |
+| guest→srv | `{t:"join", room}` | join the room, gets a guest id |
 | srv→guest | `{t:"joined"}` | join accepted |
 | srv→host | `{t:"peer-joined"}` | a client arrived; create the peer connection |
 | srv→guest | `{t:"host-left"}` | station socket vanished |
@@ -244,8 +244,8 @@ getUserMedia(radio in; EC/NS/AGC OFF)
   hysteresis (~2 dB) and ~250 ms hold. This adapts to discriminator noise level.
 - **Manual mode:** absolute dBFS threshold with the same hysteresis/hold.
 - Gate ramps: user-adjustable attack (1–50 ms, default 3 ms) and release
-  (10–300 ms, default 25 ms), click-free but deliberately quick. The detector
-  reacts to live audio only — there is no look-ahead delay line.
+  (10–300 ms, default 25 ms), click-free but deliberately quick. They shape the
+  gate after the detector decision; the optional look-ahead delay line is separate.
 - UI meter shows level, learned floor, SNR, threshold marker; OPEN/MUTED pill;
   "Relearn noise floor" button. A disable toggle passes audio untouched.
 - Pure controller is unit-tested; no dependency on Web Audio in tests.
@@ -417,10 +417,74 @@ Run on 2026-12-10 (America/Buenos_Aires):
   and `/ws` proxying all work.
 - Server smoke tested for `/healthz`, `/api/rtc`, SPA fallback, missing asset 404,
   CSP/security headers, and API no-store.
-- Test harness note: headless Chromium does not feed remote WebRTC audio into Web
-  Audio unless the stream is also attached to a playing `<audio>`; Playwright primes
-  that only in tests. The app itself uses a normal `MediaStreamAudioSourceNode`
-  chain in real browsers.
+- Remote-audio decode: Chromium (headless, and some Linux/audio-service builds)
+  delivers RTP for a remote track but never decodes it into Web Audio, so
+  `createMediaStreamSource(remote)` stays silent while PTT/data still works. The app
+  now attaches every remote stream to a hidden, inaudible (`volume = 0.0001`) `<audio>`
+  element (`src/lib/audio/remote-audio.ts`), which forces decoding. Verified by
+  running the e2e audio assertions with the old test-only priming removed.
+- Squelch attack: flatness is read with **no analyser smoothing** and the controller
+  ticks every **20 ms**. The gate opens on a level threshold, a fast level attack
+  (instant level, +1 dB margin) or a flatness collapse to a tonal spectrum (2-frame
+  debounce), which is what catches FM quieting where speech sits below the learned
+  floor. A configurable look-ahead delay (`lookaheadMs`, default **80 ms**, Off/40/
+  80/120) sits between the detector tap and the gate, so
+  the first syllable is inside an already-open gate; it is bypassed when squelch is
+  off. The gate holds while the input stays tonal and re-anchors after **300 ms** of
+  noise, halving the previous noise tail.
+- Squelch relearn: the floor is re-anchored to a **slow** noise average while muted,
+  every `relearnSeconds` (default **0 / drift only**; 0.25 s is offered) and only
+  while flatness says the input is noise (`flatnessRelearn`, default **0.45**). The slow average plus a
+  200 ms noise-stability window stop the floor from chasing a signal onset; when the
+  gate is open on sustained noise, the floor and the slow tracker are both re-anchored
+  so it closes and stays closed. Defaults are tuned: auto threshold **+3 dB**.
+  Unit-tested, including the onset, tonal-onset and noise-tail cases.
+- PTT floor hold: `SquelchController.setKeyed()` pauses floor tracking while the
+  station is keyed and for `pttHoldSeconds` after unkey (options 0/0.1/0.25/0.5/1 s,
+  default 0.25 s), wired from `syncKeying()` so TX desense/leakage is never learned.
+  Selectable in the squelch panel ("Hold floor after PTT"), persisted with the rest
+  of `station.squelch`. Unit-tested.
+- Receiver band-pass: the station input now runs
+  `source → high-pass (20–500 Hz, default 100 Hz) → low-pass (1–12 kHz, default
+  3.5 kHz) → squelch gate → limiter` (the 12 kHz ceiling is the 24 kHz graph Nyquist). Both cutoffs are live, persisted
+  (`station.inputFilters`) and the squelch detector taps the low-pass output, so
+  metering and thresholds follow what is encoded. Covered by an e2e assertion on the
+  controls and summary text.
+- Sample rate: every `AudioContext` is created through
+  `createVoiceAudioContext()` at **24 kHz** (`VOICE_SAMPLE_RATE`), with a fallback to
+  the device default if the browser refuses. The WebRTC track is 24 kHz, but Opus
+  keeps its 48 kHz RTP clock — the graph rate is not the wire rate. The squelch FFT
+  size scales (2048 at ≥32 kHz, 1024 at 24 kHz) to keep the ~43 ms analysis window.
+  Verified in Chromium: all three contexts report 24000.
+- Client entry: `/client` now defaults to a **camera QR scanner** (jsQR on
+  downscaled frames, so it also works on Linux/Windows Chrome where the Barcode
+  Detection API is missing), with the manual link field directly below. The page
+  auto-starts the camera, falls back to a "Use camera" retry plus an explanatory
+  message, and stops the stream on unmount/navigation. Server
+  `Permissions-Policy` now allows `camera=(self)`. Covered by the entry e2e
+  assertions.
+- Opus bitrate: `OPUS_BITRATE_OPTIONS_KBPS` (12–64) and
+  `DEFAULT_OPUS_BITRATE_KBPS = 32` in `src/lib/audio/bitrate.ts`, with a runtime
+  variable persisted in `audio.opusBitrateKbps`. `tuneOpusSdp()` adds/replaces
+  `maxaveragebitrate` on the Opus fmtp line of the local offer and answer; verified
+  in Chromium that both local SDPs carry `maxaveragebitrate=32000`. Selectable in
+  the station panel and the client settings; applies on the next connection.
+- Multi-client rooms: the registry holds a guest map with per-guest ids; the host
+  addresses signaling with `to`, guests are tagged with `from`. The station keeps one
+  `PeerLink` and one `ClientMix` per client, mixes the radio plus every *other*
+  client's microphone track into each peer's outbound track, and only one client may
+  hold PTT at a time (others get `ptt-ack ok:false`). Covered by a two-client e2e test
+  (join, both hear each other, sequential PTT).
+- Keying: PTT press forces the key immediately (`want = remotePtt || streamKeyed ||
+  testPtt`), so the talker slot and the radio are reserved without waiting for audio.
+  Release defers the unkey while `streamKeyed` is true: `StationPlayback` exposes a
+  pre-roll tap (`inputLevelDb()`, 120 ms before the key gate) and `vadTick` (40 ms)
+  keeps the key up until the inbound stream has been silent for 12 ticks (~0.5 s),
+  so the delayed tail is transmitted in full. Fixes both the early unkey and the
+  clipped tail on high-jitter links. Covered by the existing PTT e2e tests.
+- Muting: while keyed, the station mutes the radio RX stream to clients
+  (`StationInput.setStreamMuted`, monitor unaffected); a client always mutes its own
+  receive chain while holding PTT (`ClientAudio.setTransmitting`).
 - Serial-unplug handling: Web Serial `disconnect` event releases PTT state and
   surfaces the error.
 - No browser console errors or CSP violations in the e2e runs.
@@ -430,7 +494,7 @@ Run on 2026-12-10 (America/Buenos_Aires):
 
 ### Known limitations
 
-- One client per station at a time (intentional).
+- One talker at a time (other clients get a busy reply while PTT is held).
 - iOS Safari cannot select output devices; it uses the system route.
 - Direct P2P can fail on hard carrier NATs; optional TURN is required there.
 - The station page has no password; link secrecy is the access model.

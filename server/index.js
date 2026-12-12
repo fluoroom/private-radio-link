@@ -16,7 +16,7 @@ const SECURITY_HEADERS = {
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
   'Cross-Origin-Resource-Policy': 'same-origin',
-  'Permissions-Policy': 'microphone=(self), camera=(), geolocation=(), serial=(self)',
+  'Permissions-Policy': 'microphone=(self), camera=(self), geolocation=(), serial=(self)',
   'Content-Security-Policy': [
     "default-src 'self'",
     "base-uri 'none'",
@@ -240,7 +240,7 @@ wss.on('connection', (ws, req) => {
         break;
       }
       case 'signal':
-        registry.signal(ws, message.data);
+        registry.signal(ws, message.data, message.to);
         break;
       case 'leave':
         registry.leave(ws);

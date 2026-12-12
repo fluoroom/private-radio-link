@@ -1,10 +1,10 @@
 export type ServerMessage =
   | { t: 'hosted'; room: string }
-  | { t: 'joined'; name?: string }
-  | { t: 'peer-joined' }
-  | { t: 'peer-left' }
+  | { t: 'joined'; name?: string; id?: string }
+  | { t: 'peer-joined'; id: string }
+  | { t: 'peer-left'; id: string }
   | { t: 'host-left' }
-  | { t: 'signal'; data: unknown }
+  | { t: 'signal'; data: unknown; from?: string }
   | { t: 'error'; code: string; message: string };
 
 export interface SignalHandlers {
@@ -102,8 +102,9 @@ export class SignalClient {
     this.send({ t: 'join', room });
   }
 
-  sendSignal(data: unknown): void {
-    this.send({ t: 'signal', data });
+  /** Station side must name the guest with `to`; client side omits it. */
+  sendSignal(data: unknown, to?: string): void {
+    this.send(to ? { t: 'signal', data, to } : { t: 'signal', data });
   }
 
   sendLeave(): void {

@@ -5,15 +5,54 @@ import {
   type SquelchSettings,
   type SquelchSnapshot,
 } from './squelch';
+import { RemoteAudioPrimer } from './remote-audio';
+import { VOICE_SAMPLE_RATE, createVoiceAudioContext } from './context';
 
 export interface StationMeter extends SquelchSnapshot {
   flatness: number;
+}
+
+/** Per-client outbound mix: radio RX plus the other clients' microphones. */
+export interface ClientMix {
+  readonly track: MediaStreamTrack;
+  addPeerStream(stream: MediaStream): void;
+  removePeerStream(stream: MediaStream): void;
+  close(): void;
 }
 
 export interface StationInputCallbacks {
   onMeter: (meter: StationMeter) => void;
   onError: (message: string) => void;
 }
+
+/** Band-pass applied to the raw receiver audio before squelch and encoding. */
+export interface InputFilters {
+  highpassHz: number;
+  lowpassHz: number;
+}
+
+export const DEFAULT_INPUT_FILTERS: InputFilters = {
+  highpassHz: 100,
+  lowpassHz: 3500,
+};
+
+export const INPUT_FILTER_LIMITS = {
+  highpassMin: 20,
+  highpassMax: 500,
+  lowpassMin: 1000,
+  // Nyquist of the 24 kHz voice graph: anything above this would alias/filter away.
+  lowpassMax: VOICE_SAMPLE_RATE / 2,
+};
+
+/** Pre-roll for the client → radio path: key before the audio reaches the card. */
+const TX_PREROLL_S = 0.12;
+
+/**
+ * Default look-ahead between the detector tap and the squelch gate, before the
+ * user setting is applied. The gate takes a few tens of milliseconds to react;
+ * this much audio is buffered so the onset is already inside the open gate.
+ */
+const DEFAULT_LOOKAHEAD_MS = 80;
 
 export function friendlyMediaError(error: unknown, what = 'audio device'): string {
   if (error instanceof DOMException) {
@@ -50,17 +89,23 @@ async function listAudioDevices(): Promise<{ inputs: MediaDeviceInfo[]; outputs:
 export { listAudioDevices };
 
 /**
- * Radio input graph: raw receiver audio → high-pass → noise squelch gate →
- * limiter → outbound WebRTC track. Echo cancellation, AGC and noise suppression
- * are explicitly disabled because discriminator audio is not a phone call.
+ * Radio input graph: raw receiver audio → high-pass → low-pass → noise squelch
+ * gate → limiter → outbound WebRTC track. Echo cancellation, AGC and noise
+ * suppression are explicitly disabled because discriminator audio is not a
+ * phone call. The band-pass trims rumble/hum and hiss before the squelch sees
+ * it, so the threshold is computed on what is actually sent.
  */
 export class StationInput {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private highpass: BiquadFilterNode | null = null;
+  private lowpass: BiquadFilterNode | null = null;
+  private lookahead: DelayNode | null = null;
   private gate: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
+  private streamMute: GainNode | null = null;
+  private streamMuted = false;
   private destination: MediaStreamAudioDestinationNode | null = null;
   private monitorGain: GainNode | null = null;
   private detector: NoiseDetector | null = null;
@@ -72,6 +117,7 @@ export class StationInput {
   private lastOpen: boolean | null = null;
   private currentInputId = '';
   private monitorOn = false;
+  private filters: InputFilters = { ...DEFAULT_INPUT_FILTERS };
 
   constructor(settings: SquelchSettings, callbacks: StationInputCallbacks) {
     this.controller = new SquelchController(settings);
@@ -94,11 +140,16 @@ export class StationInput {
     void this.ctx?.resume().catch(() => undefined);
   }
 
-  async start(inputId: string, settings: SquelchSettings): Promise<MediaStreamTrack> {
+  async start(
+    inputId: string,
+    settings: SquelchSettings,
+    filters: InputFilters = DEFAULT_INPUT_FILTERS,
+  ): Promise<MediaStreamTrack> {
     if (this.ctx) throw new Error('Station audio is already running.');
 
     this.controller = new SquelchController(settings);
-    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    this.filters = { ...filters };
+    const ctx = createVoiceAudioContext();
     this.ctx = ctx;
     try {
       await ctx.resume();
@@ -109,8 +160,18 @@ export class StationInput {
       this.source = ctx.createMediaStreamSource(stream);
       this.highpass = ctx.createBiquadFilter();
       this.highpass.type = 'highpass';
-      this.highpass.frequency.value = 80;
+      this.highpass.frequency.value = filters.highpassHz;
       this.highpass.Q.value = 0.707;
+
+      this.lowpass = ctx.createBiquadFilter();
+      this.lowpass.type = 'lowpass';
+      this.lowpass.frequency.value = filters.lowpassHz;
+      this.lowpass.Q.value = 0.707;
+
+      this.lookahead = ctx.createDelay(0.5);
+      this.lookahead.delayTime.value = settings.enabled
+        ? (settings.lookaheadMs ?? DEFAULT_LOOKAHEAD_MS) / 1000
+        : 0;
 
       this.gate = ctx.createGain();
       this.gate.gain.value = settings.enabled ? 0 : 1;
@@ -122,6 +183,12 @@ export class StationInput {
       this.limiter.attack.value = 0.003;
       this.limiter.release.value = 0.12;
 
+      // Rx stream to the clients; the local monitor taps the limiter directly,
+      // so muting the stream while the station is keyed never silences the
+      // operator's own monitor.
+      this.streamMute = ctx.createGain();
+      this.streamMute.gain.value = this.streamMuted ? 0 : 1;
+
       this.destination = ctx.createMediaStreamDestination();
       this.destination.channelCount = 1;
       this.destination.channelCountMode = 'explicit';
@@ -130,19 +197,24 @@ export class StationInput {
       this.monitorGain.gain.value = this.monitorOn ? 0.7 : 0;
 
       this.source.connect(this.highpass);
-      this.highpass.connect(this.gate);
+      this.highpass.connect(this.lowpass);
+      // The detector taps before the delay, so the gate is already open by the
+      // time the delayed onset reaches it.
+      this.lowpass.connect(this.lookahead);
+      this.lookahead.connect(this.gate);
       this.gate.connect(this.limiter);
-      this.limiter.connect(this.destination);
+      this.limiter.connect(this.streamMute);
+      this.streamMute.connect(this.destination);
       this.limiter.connect(this.monitorGain);
       this.monitorGain.connect(ctx.destination);
 
-      this.detector = new NoiseDetector(ctx, this.highpass);
+      this.detector = new NoiseDetector(ctx, this.lowpass);
 
       this.outboundTrack = this.destination.stream.getAudioTracks()[0] ?? null;
       if (!this.outboundTrack) throw new Error('Could not create the outbound audio track.');
       this.outboundTrack.contentHint = 'speech';
 
-      this.timer = window.setInterval(() => this.tick(), 40);
+      this.timer = window.setInterval(() => this.tick(), 20);
       return this.outboundTrack;
     } catch (error) {
       this.stop();
@@ -164,6 +236,9 @@ export class StationInput {
 
   updateSquelch(settings: SquelchSettings): void {
     this.controller.setSettings(settings);
+    this.setLookahead(
+      settings.enabled ? (settings.lookaheadMs ?? DEFAULT_LOOKAHEAD_MS) / 1000 : 0,
+    );
     if (settings.enabled) {
       this.setGate(this.controller.isOpen);
     } else {
@@ -171,8 +246,103 @@ export class StationInput {
     }
   }
 
+  /**
+   * Station keyed state. Freezes noise-floor learning while the radio is
+   * transmitting and for the configured hold after it unkeys.
+   */
+  setKeyed(on: boolean): void {
+    this.controller.setKeyed(on, performance.now());
+  }
+
+  /**
+   * Mute the radio RX stream to clients while the station is keyed. The local
+   * monitor is unaffected; never stream receiver audio during a transmission.
+   */
+  setStreamMuted(on: boolean): void {
+    this.streamMuted = on;
+    if (this.ctx && this.streamMute) {
+      this.streamMute.gain.setTargetAtTime(on ? 0 : 1, this.ctx.currentTime, 0.01);
+    }
+  }
+
+  /**
+   * One outbound mix per client: the squelched radio RX (already muted while the
+   * station is keyed) plus the other clients' microphone streams. Each peer gets
+   * its own track, so clients can join and leave without renegotiation.
+   */
+  createClientMix(): ClientMix | null {
+    if (!this.ctx || !this.streamMute) return null;
+    const ctx = this.ctx;
+    const radio = this.streamMute;
+    const destination = ctx.createMediaStreamDestination();
+    destination.channelCount = 1;
+    destination.channelCountMode = 'explicit';
+    radio.connect(destination);
+
+    const roomGain = ctx.createGain();
+    roomGain.connect(destination);
+    const sources = new Map<MediaStream, MediaStreamAudioSourceNode>();
+    const track = destination.stream.getAudioTracks()[0];
+    if (!track) return null;
+
+    return {
+      track,
+      addPeerStream: (stream) => {
+        if (sources.has(stream)) return;
+        try {
+          const source = ctx.createMediaStreamSource(stream);
+          source.connect(roomGain);
+          sources.set(stream, source);
+        } catch {
+          /* a stream without an audio track cannot be mixed */
+        }
+      },
+      removePeerStream: (stream) => {
+        const source = sources.get(stream);
+        if (!source) return;
+        source.disconnect();
+        sources.delete(stream);
+      },
+      close: () => {
+        for (const source of sources.values()) source.disconnect();
+        sources.clear();
+        try {
+          radio.disconnect(destination);
+        } catch {
+          /* already disconnected */
+        }
+        roomGain.disconnect();
+        destination.disconnect();
+        track.stop();
+      },
+    };
+  }
+
+  /** Live-update the receiver band-pass; safe before start (values are stored). */
+  setInputFilters(filters: InputFilters): void {
+    this.filters = { ...filters };
+    if (!this.ctx || !this.highpass || !this.lowpass) return;
+    const now = this.ctx.currentTime;
+    this.highpass.frequency.setTargetAtTime(filters.highpassHz, now, 0.03);
+    this.lowpass.frequency.setTargetAtTime(filters.lowpassHz, now, 0.03);
+  }
+
+  get inputFilters(): InputFilters {
+    return { ...this.filters };
+  }
+
   relearnFloor(): void {
     this.controller.resetFloor();
+  }
+
+  /** Look-ahead in seconds; 0 bypasses the delay (and the added latency). */
+  private setLookahead(seconds: number): void {
+    if (!this.lookahead || !this.ctx) return;
+    this.lookahead.delayTime.setTargetAtTime(
+      Math.max(0, seconds),
+      this.ctx.currentTime,
+      0.01,
+    );
   }
 
   setMonitor(on: boolean): void {
@@ -191,8 +361,11 @@ export class StationInput {
     this.detector = null;
     this.source?.disconnect();
     this.highpass?.disconnect();
+    this.lowpass?.disconnect();
+    this.lookahead?.disconnect();
     this.gate?.disconnect();
     this.limiter?.disconnect();
+    this.streamMute?.disconnect();
     this.monitorGain?.disconnect();
     this.destination?.disconnect();
     this.stream?.getTracks().forEach((track) => track.stop());
@@ -203,8 +376,11 @@ export class StationInput {
     this.stream = null;
     this.source = null;
     this.highpass = null;
+    this.lowpass = null;
+    this.lookahead = null;
     this.gate = null;
     this.limiter = null;
+    this.streamMute = null;
     this.monitorGain = null;
     this.destination = null;
     this.outboundTrack = null;
@@ -229,7 +405,7 @@ export class StationInput {
     if (!this.ctx || !this.detector || !this.gate) return;
     const now = performance.now();
     const reading = this.detector.read();
-    const update = this.controller.update(reading.levelDb, now);
+    const update = this.controller.update(reading.levelDb, now, reading.flatness);
 
     if (update.changed || this.lastOpen === null) {
       this.setGate(update.snapshot.open);
@@ -266,9 +442,13 @@ interface SinkableContext extends AudioContext {
 export class StationPlayback {
   private ctx: SinkableContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
+  private lookahead: DelayNode | null = null;
+  private inputAnalyser: AnalyserNode | null = null;
+  private inputData: Float32Array<ArrayBuffer> | null = null;
   private keyGate: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
   private remoteStream: MediaStream | null = null;
+  private readonly tap = new RemoteAudioPrimer();
   private meterTimer: number | null = null;
   private timeData: Float32Array<ArrayBuffer> | null = null;
   private keyed = false;
@@ -292,6 +472,9 @@ export class StationPlayback {
   /** Must run inside a user gesture on the station page. */
   async prepare(outputId = ''): Promise<void> {
     if (!this.ctx) {
+      // Native device rate: this graph only plays the client's voice to the
+      // radio card, so resampling it to the 24 kHz voice rate buys nothing and
+      // can add output buffering.
       this.ctx = new AudioContext({ latencyHint: 'interactive' });
       this.outputId = outputId;
       try {
@@ -317,21 +500,55 @@ export class StationPlayback {
       return;
     }
     void this.ctx.resume().catch(() => undefined);
-    this.detach(true);
+    // The remote stream is owned by the peer connection and may also be mixed
+    // into other clients, so detaching must not stop its tracks.
+    this.detach(false);
     this.remoteStream = stream;
+    this.tap.attach(stream);
 
     this.source = this.ctx.createMediaStreamSource(stream);
+
+    // Voice-activity tap: the keying decision uses the stream as it arrives,
+    // before the pre-roll delay below.
+    this.inputAnalyser = this.ctx.createAnalyser();
+    this.inputAnalyser.fftSize = 1024;
+    this.inputData = new Float32Array(this.inputAnalyser.fftSize);
+    this.source.connect(this.inputAnalyser);
+
+    // Pre-roll: the station keys the radio from this tap, so the first 120 ms of
+    // the client's audio are buffered and played into an already-keyed radio.
+    this.lookahead = this.ctx.createDelay(0.5);
+    this.lookahead.delayTime.value = TX_PREROLL_S;
+
     this.keyGate = this.ctx.createGain();
     this.keyGate.gain.value = this.keyed ? 1 : 0;
     this.analyser = this.ctx.createAnalyser();
     this.analyser.fftSize = 512;
     this.timeData = new Float32Array(this.analyser.fftSize);
 
-    this.source.connect(this.keyGate);
+    this.source.connect(this.lookahead);
+    this.lookahead.connect(this.keyGate);
     this.keyGate.connect(this.analyser);
     this.analyser.connect(this.ctx.destination);
 
     this.meterTimer = window.setInterval(() => this.readLevel(), 120);
+  }
+
+  /** RMS of the incoming client audio, before the pre-roll delay. */
+  inputLevelDb(): number {
+    if (!this.inputAnalyser || !this.inputData) return -100;
+    this.inputAnalyser.getFloatTimeDomainData(this.inputData);
+    let sum = 0;
+    for (const sample of this.inputData) sum += sample * sample;
+    const mean = sum / this.inputData.length;
+    return mean > 1e-12 ? Math.max(-100, 10 * Math.log10(mean)) : -100;
+  }
+
+  /** Measured output latency of the radio TX context, in milliseconds. */
+  latencyMs(): number | null {
+    if (!this.ctx) return null;
+    const seconds = this.ctx.outputLatency || this.ctx.baseLatency;
+    return typeof seconds === 'number' && seconds > 0 ? seconds * 1000 : null;
   }
 
   setKeyed(on: boolean): void {
@@ -346,11 +563,17 @@ export class StationPlayback {
       window.clearInterval(this.meterTimer);
       this.meterTimer = null;
     }
+    this.tap.detach();
     this.source?.disconnect();
+    this.lookahead?.disconnect();
+    this.inputAnalyser?.disconnect();
     this.keyGate?.disconnect();
     this.analyser?.disconnect();
     if (stopTracks) this.remoteStream?.getTracks().forEach((track) => track.stop());
     this.source = null;
+    this.lookahead = null;
+    this.inputAnalyser = null;
+    this.inputData = null;
     this.keyGate = null;
     this.analyser = null;
     this.remoteStream = null;

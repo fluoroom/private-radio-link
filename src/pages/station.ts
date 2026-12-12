@@ -13,26 +13,53 @@ import {
   type SerialStatus,
 } from '../lib/serial';
 import {
+  DEFAULT_INPUT_FILTERS,
+  INPUT_FILTER_LIMITS,
   StationInput,
   StationPlayback,
   friendlyMediaError,
   listAudioDevices,
+  type ClientMix,
+  type InputFilters,
   type StationMeter,
 } from '../lib/audio/station-audio';
 import {
   ATTACK_MS_MAX,
   ATTACK_MS_MIN,
   DEFAULT_SQUELCH,
+  LOOKAHEAD_OPTIONS_MS,
+  PTT_HOLD_OPTIONS,
   RELEASE_MS_MAX,
   RELEASE_MS_MIN,
   type SquelchMode,
   type SquelchSettings,
 } from '../lib/audio/squelch';
+import {
+  OPUS_BITRATE_OPTIONS_KBPS,
+  getOpusBitrateKbps,
+  setOpusBitrateKbps,
+} from '../lib/audio/bitrate';
 import { SignalClient, signalingUrl, type ServerMessage } from '../lib/signaling';
 import { PeerLink, loadIceServers, type PeerCallbacks, type PeerSignal } from '../lib/peer';
 
 const MAX_TX_MS = 180_000;
 const STATUS_THROTTLE_MS = 120;
+
+/** Keying follows the client's audio stream, not the button press. */
+const VAD_INTERVAL_MS = 40;
+const VAD_ON_DB = -50;
+const VAD_OFF_DB = -56;
+const VAD_ON_TICKS = 3;
+const VAD_OFF_TICKS = 12;
+
+interface StationPeer {
+  id: string;
+  link: PeerLink;
+  channel: RTCDataChannel | null;
+  roomStream: MediaStream | null;
+  mix: ClientMix;
+  lossTimer: number | null;
+}
 
 interface StationStatusPayload {
   t: 'status';
@@ -45,13 +72,26 @@ interface StationStatusPayload {
   txTimeoutMs: number;
 }
 
-function loadSquelchSettings(): SquelchSettings {
+/**
+ * One-time migration for the squelch/band-pass defaults. Profiles saved before
+ * the tuning get the new values once; after that the UI wins again.
+ */
+function consumeTunedDefaults(): boolean {
+  const version = loadSetting<number>('station.settingsVersion', 1);
+  if (version >= 3) return true;
+  saveSetting('station.settingsVersion', 3);
+  return false;
+}
+
+function loadSquelchSettings(tuned: boolean): SquelchSettings {
   const saved = loadSetting<Partial<SquelchSettings>>('station.squelch', {});
   const mode: SquelchMode = saved.mode === 'manual' ? 'manual' : 'auto';
+  const fallback = (key: keyof SquelchSettings) =>
+    tuned ? saved[key] : DEFAULT_SQUELCH[key];
   return {
     enabled: typeof saved.enabled === 'boolean' ? saved.enabled : DEFAULT_SQUELCH.enabled,
     mode,
-    autoThresholdDb: clampSetting(saved.autoThresholdDb, 0, 18, 6),
+    autoThresholdDb: clampSetting(fallback('autoThresholdDb'), 0, 18, DEFAULT_SQUELCH.autoThresholdDb),
     manualThresholdDb: clampSetting(saved.manualThresholdDb, -80, -20, -50),
     attackMs: clampSetting(saved.attackMs, ATTACK_MS_MIN, ATTACK_MS_MAX, DEFAULT_SQUELCH.attackMs),
     releaseMs: clampSetting(
@@ -59,6 +99,63 @@ function loadSquelchSettings(): SquelchSettings {
       RELEASE_MS_MIN,
       RELEASE_MS_MAX,
       DEFAULT_SQUELCH.releaseMs,
+    ),
+    relearnSeconds: snapRelearnSeconds(
+      clampSetting(fallback('relearnSeconds'), 0, 60, DEFAULT_SQUELCH.relearnSeconds),
+    ),
+    flatnessRelearn: Math.round(clampSetting(fallback('flatnessRelearn'), 0, 1, DEFAULT_SQUELCH.flatnessRelearn) * 20) / 20,
+    pttHoldSeconds: snapPttHold(
+      clampSetting(fallback('pttHoldSeconds'), 0, 1, DEFAULT_SQUELCH.pttHoldSeconds),
+    ),
+    lookaheadMs: snapLookahead(
+      clampSetting(fallback('lookaheadMs'), 0, 120, DEFAULT_SQUELCH.lookaheadMs),
+    ),
+  };
+}
+
+/** Persisted intervals are snapped to the values the picker actually offers. */
+function snapRelearnSeconds(value: number): number {
+  if (value <= 0) return 0;
+  const options = [0.25, 0.5, 1, 2, 5, 10, 30, 60];
+  return options.reduce((best, option) =>
+    Math.abs(option - value) < Math.abs(best - value) ? option : best,
+  );
+}
+
+function snapPttHold(value: number): number {
+  return PTT_HOLD_OPTIONS.reduce((best, option) =>
+    Math.abs(option - value) < Math.abs(best - value) ? option : best,
+  );
+}
+
+function snapLookahead(value: number): number {
+  return LOOKAHEAD_OPTIONS_MS.reduce((best, option) =>
+    Math.abs(option - value) < Math.abs(best - value) ? option : best,
+  );
+}
+
+function formatHz(hz: number): string {
+  if (hz >= 1000) {
+    const khz = hz / 1000;
+    return `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
+  }
+  return `${Math.round(hz)} Hz`;
+}
+
+function loadInputFilters(tuned: boolean): InputFilters {
+  const saved = loadSetting<Partial<InputFilters>>('station.inputFilters', {});
+  return {
+    highpassHz: clampSetting(
+      tuned ? saved.highpassHz : DEFAULT_INPUT_FILTERS.highpassHz,
+      INPUT_FILTER_LIMITS.highpassMin,
+      INPUT_FILTER_LIMITS.highpassMax,
+      DEFAULT_INPUT_FILTERS.highpassHz,
+    ),
+    lowpassHz: clampSetting(
+      tuned ? saved.lowpassHz : DEFAULT_INPUT_FILTERS.lowpassHz,
+      INPUT_FILTER_LIMITS.lowpassMin,
+      INPUT_FILTER_LIMITS.lowpassMax,
+      DEFAULT_INPUT_FILTERS.lowpassHz,
     ),
   };
 }
@@ -115,15 +212,24 @@ export function mountStation(root: HTMLElement): () => void {
   let storedInput = loadSetting<string>('station.inputId', '');
   let storedOutput = loadSetting<string>('station.outputId', '');
   const storedMonitor = loadSetting<boolean>('station.monitor', false);
-  let squelchSettings = loadSquelchSettings();
+  const tuned = consumeTunedDefaults();
+  let squelchSettings = loadSquelchSettings(tuned);
+  let inputFilters = loadInputFilters(tuned);
   let serialSettings = loadSerialSettings();
 
   let sessionActive = false;
   let ending = false;
   let room: string | null = null;
   let signaling: SignalClient | null = null;
-  let peer: PeerLink | null = null;
-  let dataChannel: RTCDataChannel | null = null;
+  /** One peer connection per connected client, keyed by the server's guest id. */
+  const peers = new Map<string, StationPeer>();
+  /** Client currently holding PTT; the station keys the radio for it. */
+  let talkingId: string | null = null;
+  /** True while the inbound stream is above the voice threshold. */
+  let streamKeyed = false;
+  let vadTimer: number | null = null;
+  let vadOnTicks = 0;
+  let vadOffTicks = 0;
   let remotePtt = false;
   let testPtt = false;
   let serialReady = false;
@@ -133,9 +239,8 @@ export function mountStation(root: HTMLElement): () => void {
   let reconnectDelay = 1000;
   let statusTimer: number | null = null;
   let txWatchdog: number | null = null;
-  let peerLossTimer: number | null = null;
+  let latencyTimer: number | null = null;
   let keyingChain: Promise<void> = Promise.resolve();
-  let peerGeneration = 0;
   let qrGeneration = 0;
   let cleaned = false;
 
@@ -188,6 +293,11 @@ export function mountStation(root: HTMLElement): () => void {
     outputSelect: $<HTMLSelectElement>('#output-select'),
     inputFill: $<HTMLElement>('#input-fill'),
     inputDb: $<HTMLElement>('#input-db'),
+    inputHighpass: $<HTMLInputElement>('#input-highpass'),
+    inputHighpassOut: $<HTMLOutputElement>('#input-highpass-out'),
+    inputLowpass: $<HTMLInputElement>('#input-lowpass'),
+    inputLowpassOut: $<HTMLOutputElement>('#input-lowpass-out'),
+    filterSummary: $<HTMLElement>('#filter-summary'),
     squelchEnabled: $<HTMLInputElement>('#squelch-enabled'),
     squelchMode: $<HTMLSelectElement>('#squelch-mode'),
     threshold: $<HTMLInputElement>('#threshold'),
@@ -205,8 +315,15 @@ export function mountStation(root: HTMLElement): () => void {
     snrDb: $<HTMLElement>('#snr-db'),
     flatness: $<HTMLElement>('#flatness'),
     relearnButton: $<HTMLButtonElement>('#btn-relearn'),
+    relearnSeconds: $<HTMLSelectElement>('#relearn-seconds'),
+    flatnessRelearn: $<HTMLInputElement>('#flatness-relearn'),
+    flatnessOut: $<HTMLOutputElement>('#flatness-out'),
+    pttHold: $<HTMLSelectElement>('#ptt-hold'),
+    lookahead: $<HTMLSelectElement>('#lookahead'),
     txFill: $<HTMLElement>('#tx-fill'),
     txDb: $<HTMLElement>('#tx-db'),
+    txLatency: $<HTMLElement>('#tx-latency'),
+    bitrateSelect: $<HTMLSelectElement>('#bitrate-select'),
     monitor: $<HTMLInputElement>('#monitor'),
     serialBadge: $<HTMLElement>('#serial-badge'),
     serialButton: $<HTMLButtonElement>('#btn-serial'),
@@ -235,11 +352,14 @@ export function mountStation(root: HTMLElement): () => void {
   ui.stationName.value = storedName || 'My Station';
   ui.linkBase.value = storedBase;
   ui.monitor.checked = storedMonitor;
+  ui.bitrateSelect.value = String(getOpusBitrateKbps());
   ui.baud.value = String(serialSettings.baudRate);
   ui.lineRts.checked = serialSettings.rts;
   ui.lineDtr.checked = serialSettings.dtr;
   ui.invert.checked = serialSettings.invert;
   applySquelchControls();
+  applyInputFilterControls();
+  latencyTimer = window.setInterval(updateTxLatency, 2000);
   updateLinkWarning();
   updatePttUi();
   updateSerialUi();
@@ -387,6 +507,31 @@ export function mountStation(root: HTMLElement): () => void {
         ]),
         el('div', { class: 'meter' }, [el('div', { id: 'input-fill', class: 'meter-fill fill-teal' })]),
       ]),
+      el('div', { class: 'squelch-box filter-box' }, [
+        el('div', { class: 'row-between' }, [
+          el('span', { class: 'field-label' }, ['Receiver filter']),
+          el('span', { id: 'filter-summary', class: 'mono filter-summary' }, ['100 Hz – 3.5 kHz']),
+        ]),
+        el('div', { class: 'squelch-grid' }, [
+          el('label', { class: 'field threshold-field' }, [
+            el('span', {}, ['High-pass']),
+            el('div', { class: 'range-row' }, [
+              el('input', { id: 'input-highpass', type: 'range', min: '20', max: '500', step: '5', value: '100' }),
+              el('output', { id: 'input-highpass-out' }, ['100 Hz']),
+            ]),
+          ]),
+          el('label', { class: 'field threshold-field' }, [
+            el('span', {}, ['Low-pass']),
+            el('div', { class: 'range-row' }, [
+              el('input', { id: 'input-lowpass', type: 'range', min: '1000', max: '12000', step: '100', value: '3500' }),
+              el('output', { id: 'input-lowpass-out' }, ['3.5 kHz']),
+            ]),
+          ]),
+        ]),
+        el('p', { class: 'hint' }, [
+          'Band-pass applied to the receiver audio before squelch and encoding. 12 kHz is full bandwidth at the 24 kHz voice rate; tighten it to reject hiss.',
+        ]),
+      ]),
       el('div', { class: 'squelch-box' }, [
         el('div', { class: 'row-between' }, [
           el('label', { class: 'switch' }, [
@@ -410,10 +555,53 @@ export function mountStation(root: HTMLElement): () => void {
           el('label', { class: 'field threshold-field' }, [
             el('span', { id: 'threshold-label' }, ['Open above noise']),
             el('div', { class: 'range-row' }, [
-              el('input', { id: 'threshold', type: 'range', min: '0', max: '18', step: '0.5', value: '6' }),
-              el('output', { id: 'threshold-out' }, ['+6 dB']),
+              el('input', { id: 'threshold', type: 'range', min: '0', max: '18', step: '0.5', value: '3' }),
+              el('output', { id: 'threshold-out' }, ['+3 dB']),
             ]),
           ]),
+        ]),
+        el('div', { class: 'squelch-grid squelch-relearn-grid' }, [
+          el('label', { class: 'field' }, [
+            el('span', {}, ['Relearn floor']),
+            el('select', { id: 'relearn-seconds' }, [
+              el('option', { value: '0' }, ['Off — drift only']),
+              el('option', { value: '0.25' }, ['Every 0.25 s']),
+              el('option', { value: '0.5' }, ['Every 0.5 s']),
+              el('option', { value: '1' }, ['Every 1 s']),
+              el('option', { value: '2' }, ['Every 2 s']),
+              el('option', { value: '5' }, ['Every 5 s']),
+              el('option', { value: '10' }, ['Every 10 s']),
+              el('option', { value: '30' }, ['Every 30 s']),
+              el('option', { value: '60' }, ['Every 60 s']),
+            ]),
+          ]),
+          el('label', { class: 'field threshold-field' }, [
+            el('span', { id: 'flatness-label' }, ['Relearn while noise-like']),
+            el('div', { class: 'range-row' }, [
+              el('input', { id: 'flatness-relearn', type: 'range', min: '0', max: '100', step: '5', value: '45' }),
+              el('output', { id: 'flatness-out' }, ['off']),
+            ]),
+          ]),
+        ]),
+        el('div', { class: 'row-between squelch-hold-row' }, [
+          el('span', { class: 'field-label' }, ['Hold floor after PTT']),
+          el(
+            'select',
+            { id: 'ptt-hold', attrs: { 'aria-label': 'Hold noise floor after PTT' } },
+            PTT_HOLD_OPTIONS.map((seconds) =>
+              el('option', { value: String(seconds) }, [seconds === 0 ? 'Off' : `${seconds} s`]),
+            ),
+          ),
+        ]),
+        el('div', { class: 'row-between squelch-hold-row' }, [
+          el('span', { class: 'field-label' }, ['Squelch look-ahead']),
+          el(
+            'select',
+            { id: 'lookahead', attrs: { 'aria-label': 'Squelch look-ahead in milliseconds' } },
+            LOOKAHEAD_OPTIONS_MS.map((ms) =>
+              el('option', { value: String(ms) }, [ms === 0 ? 'Off' : `${ms} ms`]),
+            ),
+          ),
         ]),
         el('div', { class: 'squelch-grid timing-grid' }, [
           el('label', { class: 'field threshold-field' }, [
@@ -457,7 +645,7 @@ export function mountStation(root: HTMLElement): () => void {
           el('button', { id: 'btn-relearn', class: 'text-btn', type: 'button' }, ['Relearn floor']),
         ]),
         el('p', { class: 'hint' }, [
-          'Auto learns the unsquelched discriminator noise while muted, then opens on speech above the threshold. Attack and release set the gate ramp — no look-ahead delay. Disable it to pass raw audio.',
+          'Auto learns the unsquelched discriminator noise while muted and opens on speech above the threshold, on a level attack, or as soon as flatness collapses to a signal. The gate can run ahead of the audio (look-ahead, 80 ms by default) so the first syllable is not clipped. Floor learning pauses while the radio is keyed and for the hold after. Relearn re-anchors the floor to a slow noise average, every N seconds, only while flatness says the input is noise. Attack and release set the gate ramp. Disable squelch to pass raw audio.',
         ]),
       ]),
       el('div', { class: 'meter-block tx-meter' }, [
@@ -466,6 +654,15 @@ export function mountStation(root: HTMLElement): () => void {
           el('span', { id: 'tx-db', class: 'mono' }, ['—']),
         ]),
         el('div', { class: 'meter' }, [el('div', { id: 'tx-fill', class: 'meter-fill fill-amber' })]),
+        el('div', { class: 'meter-stats' }, [
+          el('span', {}, ['latency ', el('b', { id: 'tx-latency' }, ['—'])]),
+        ]),
+      ]),
+      el('label', { class: 'field bitrate-field' }, [
+        el('span', {}, ['Voice bitrate']),
+        el('select', { id: 'bitrate-select' }, OPUS_BITRATE_OPTIONS_KBPS.map((kbps) =>
+          el('option', { value: String(kbps) }, [`${kbps} kbps`]),
+        )),
       ]),
       el('label', { class: 'switch monitor-switch' }, [
         el('input', { id: 'monitor', type: 'checkbox' }),
@@ -607,7 +804,42 @@ export function mountStation(root: HTMLElement): () => void {
     ui.release.value = String(squelchSettings.releaseMs);
     ui.releaseOut.textContent = `${squelchSettings.releaseMs} ms`;
     ui.release.disabled = !squelchSettings.enabled;
+    applyRelearnControls();
     updateThresholdMarker();
+  }
+
+  function applyRelearnControls(): void {
+    const disabled = !squelchSettings.enabled;
+    ui.relearnSeconds.value = String(squelchSettings.relearnSeconds);
+    ui.relearnSeconds.disabled = disabled;
+    const percent = Math.round(squelchSettings.flatnessRelearn * 100);
+    ui.flatnessRelearn.value = String(percent);
+    ui.flatnessRelearn.disabled = disabled;
+    ui.flatnessOut.textContent = percent > 0 ? `${percent}%` : 'off';
+    ui.pttHold.value = String(squelchSettings.pttHoldSeconds);
+    ui.pttHold.disabled = disabled;
+    ui.lookahead.value = String(squelchSettings.lookaheadMs);
+    ui.lookahead.disabled = disabled;
+  }
+
+  function applyInputFilterControls(): void {
+    ui.inputHighpass.min = String(INPUT_FILTER_LIMITS.highpassMin);
+    ui.inputHighpass.max = String(INPUT_FILTER_LIMITS.highpassMax);
+    ui.inputLowpass.min = String(INPUT_FILTER_LIMITS.lowpassMin);
+    ui.inputLowpass.max = String(INPUT_FILTER_LIMITS.lowpassMax);
+    ui.inputHighpass.value = String(inputFilters.highpassHz);
+    ui.inputLowpass.value = String(inputFilters.lowpassHz);
+    ui.inputHighpassOut.textContent = formatHz(inputFilters.highpassHz);
+    ui.inputLowpassOut.textContent = formatHz(inputFilters.lowpassHz);
+    ui.filterSummary.textContent = `${formatHz(inputFilters.highpassHz)} – ${formatHz(inputFilters.lowpassHz)}`;
+  }
+
+  function applyInputFilterChange(): void {
+    ui.inputHighpassOut.textContent = formatHz(inputFilters.highpassHz);
+    ui.inputLowpassOut.textContent = formatHz(inputFilters.lowpassHz);
+    ui.filterSummary.textContent = `${formatHz(inputFilters.highpassHz)} – ${formatHz(inputFilters.lowpassHz)}`;
+    audio.setInputFilters(inputFilters);
+    saveSetting('station.inputFilters', inputFilters);
   }
 
   function updateThresholdMarker(): void {
@@ -649,6 +881,27 @@ export function mountStation(root: HTMLElement): () => void {
       lastSquelchOpen = meter.open;
       queueStatus();
     }
+  }
+
+  function updateTxLatency(): void {
+    if (!sessionActive) return;
+    const out = playback.latencyMs();
+    const outText = out !== null ? `out ${Math.round(out)} ms` : null;
+    const entry = talkingId ? peers.get(talkingId) : null;
+    if (!entry) {
+      ui.txLatency.textContent = outText ?? '—';
+      return;
+    }
+    void entry.link
+      .inboundJitterMs()
+      .then((jitter) => {
+        if (!sessionActive || peers.get(entry.id) !== entry) return;
+        const parts: string[] = [];
+        if (jitter !== null) parts.push(`in ${Math.round(jitter)} ms`);
+        if (outText) parts.push(outText);
+        ui.txLatency.textContent = parts.length ? parts.join(' · ') : '—';
+      })
+      .catch(() => undefined);
   }
 
   function handleTxLevel(db: number): void {
@@ -756,7 +1009,7 @@ export function mountStation(root: HTMLElement): () => void {
       saveSetting('station.outputId', outputId);
 
       const [track] = await Promise.all([
-        audio.start(inputId, squelchSettings),
+        audio.start(inputId, squelchSettings, inputFilters),
         playback.prepare(outputId),
       ]);
       if (!track) throw new Error('No outbound radio audio track was created.');
@@ -825,9 +1078,12 @@ export function mountStation(root: HTMLElement): () => void {
 
   function handleSignalingLost(): void {
     if (!sessionActive) return;
-    closePeer(true);
+    closeAllPeers();
+    talkingId = null;
+    streamKeyed = false;
     remotePtt = false;
     testPtt = false;
+    stopVad();
     void syncKeying();
     setSessionState('Signaling lost', 'warn', 'Reconnecting the room; the client will retry automatically.');
     scheduleReconnect();
@@ -847,18 +1103,18 @@ export function mountStation(root: HTMLElement): () => void {
     switch (message.t) {
       case 'hosted':
         reconnectDelay = 1000;
-        if (dataChannel?.readyState !== 'open') {
+        if (peers.size === 0) {
           setSessionState('Waiting for a client', 'idle', 'Share the QR or link. The room is live.');
         }
         break;
       case 'peer-joined':
-        void startHostPeer();
+        void startHostPeer(message.id);
         break;
       case 'signal':
-        void handlePeerSignal(message.data);
+        void handlePeerSignal(message.from, message.data);
         break;
       case 'peer-left':
-        onGuestLeft('Client disconnected.');
+        onGuestLeft(message.id, 'Client disconnected.');
         break;
       case 'error':
         toast(message.message, 'error');
@@ -873,26 +1129,54 @@ export function mountStation(root: HTMLElement): () => void {
     }
   }
 
-  function sendSignal(data: PeerSignal): void {
+  function sendSignal(to: string, data: PeerSignal): void {
     try {
-      signaling?.sendSignal(data);
+      signaling?.sendSignal(data, to);
     } catch {
       /* signaling will reconnect */
     }
   }
 
-  async function startHostPeer(): Promise<void> {
+  function peerLabel(): string {
+    return peers.size === 1 ? '1 client connected' : `${peers.size} clients connected`;
+  }
+
+  function updateSessionForPeers(): void {
     if (!sessionActive) return;
-    const track = audio.track;
-    if (!track) {
+    if (peers.size === 0) {
+      setSessionState('Waiting for a client', 'idle', 'Share the QR or link. The room is live.');
+    } else {
+      setSessionState(peerLabel(), 'live', 'PTT is available to the connected clients.');
+    }
+  }
+
+  function sendTo(entry: StationPeer, payload: unknown): void {
+    if (!entry.channel || entry.channel.readyState !== 'open') return;
+    try {
+      entry.channel.send(JSON.stringify(payload));
+    } catch {
+      /* socket closing */
+    }
+  }
+
+  function attachPlayback(entry: StationPeer): void {
+    if (!entry.roomStream) return;
+    try {
+      playback.attach(entry.roomStream);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not play the client audio.', 'error');
+    }
+  }
+
+  async function startHostPeer(id: string): Promise<void> {
+    if (!sessionActive) return;
+    closePeer(id);
+
+    const mix = audio.createClientMix();
+    if (!mix) {
       toast('Radio audio is not running.', 'error');
       return;
     }
-
-    closePeer(true);
-    const generation = ++peerGeneration;
-    setSessionState('Client connecting…', 'linking', 'Negotiating peer-to-peer audio.');
-    updateTestButton();
 
     let iceServers: RTCIceServer[] = [];
     try {
@@ -900,47 +1184,61 @@ export function mountStation(root: HTMLElement): () => void {
     } catch {
       iceServers = [];
     }
-    if (generation !== peerGeneration || !sessionActive) return;
+    if (!sessionActive) {
+      mix.close();
+      return;
+    }
 
+    let entry: StationPeer;
     let link: PeerLink;
     const callbacks: PeerCallbacks = {
-      onSignal: sendSignal,
+      onSignal: (signal) => {
+        if (peers.get(id) !== entry) return;
+        sendSignal(id, signal);
+      },
       onRemoteStream: (stream) => {
-        if (peer !== link) return;
-        try {
-          playback.attach(stream);
-        } catch (error) {
-          toast(error instanceof Error ? error.message : 'Could not play the client audio.', 'error');
+        if (peers.get(id) !== entry) return;
+        entry.roomStream = stream;
+        // Every other client hears this one; the mic is silent unless it talks.
+        for (const other of peers.values()) {
+          if (other.id !== id) other.mix.addPeerStream(stream);
         }
+        if (talkingId === id) attachPlayback(entry);
       },
       onDataChannel: (channel) => {
-        if (peer !== link) return;
-        wireDataChannel(channel);
+        if (peers.get(id) !== entry) return;
+        wireDataChannel(entry, channel);
       },
-      onState: (state) => handlePeerState(link, state),
+      onState: (state) => handlePeerState(entry, state),
     };
     link = new PeerLink(iceServers, callbacks);
-    peer = link;
+    entry = { id, link, channel: null, roomStream: null, mix, lossTimer: null };
+    peers.set(id, entry);
+
+    // The newcomer also hears everyone already connected.
+    for (const other of peers.values()) {
+      if (other.id !== id && other.roomStream) mix.addPeerStream(other.roomStream);
+    }
 
     try {
-      await link.startAsHost(track);
+      await link.startAsHost(mix.track);
     } catch (error) {
-      if (peer === link) {
-        closePeer(true);
-        setSessionState('Waiting for a client', 'idle', 'The client connection attempt failed. Ask them to reconnect.');
-        updateTestButton();
-      }
+      if (peers.get(id) === entry) closePeer(id);
       toast(error instanceof Error ? error.message : 'WebRTC setup failed.', 'error');
     }
+    updateTestButton();
+    updateSessionForPeers();
   }
 
-  async function handlePeerSignal(data: unknown): Promise<void> {
-    if (!peer || !data || typeof data !== 'object') return;
+  async function handlePeerSignal(from: unknown, data: unknown): Promise<void> {
+    if (typeof from !== 'string') return;
+    const entry = peers.get(from);
+    if (!entry || !data || typeof data !== 'object') return;
     const signal = data as { kind?: unknown; sdp?: unknown; candidate?: unknown };
     if (signal.kind === 'answer' && typeof signal.sdp === 'string') {
-      await peer.acceptAnswer(signal.sdp);
+      await entry.link.acceptAnswer(signal.sdp);
     } else if (signal.kind === 'candidate') {
-      await peer.addRemoteCandidate(
+      await entry.link.addRemoteCandidate(
         signal.candidate && typeof signal.candidate === 'object'
           ? (signal.candidate as RTCIceCandidateInit)
           : null,
@@ -948,82 +1246,100 @@ export function mountStation(root: HTMLElement): () => void {
     }
   }
 
-  function handlePeerState(link: PeerLink, state: RTCPeerConnectionState): void {
-    if (peer !== link || !sessionActive) return;
+  function handlePeerState(entry: StationPeer, state: RTCPeerConnectionState): void {
+    if (peers.get(entry.id) !== entry || !sessionActive) return;
     if (state === 'connected') {
-      clearPeerLoss();
+      if (entry.lossTimer !== null) {
+        window.clearTimeout(entry.lossTimer);
+        entry.lossTimer = null;
+      }
       updateTestButton();
       queueStatus();
       return;
     }
     if (state === 'failed' || state === 'disconnected' || state === 'closed') {
-      schedulePeerLoss(link, state === 'disconnected' ? 2200 : 500);
+      schedulePeerLoss(entry, state === 'disconnected' ? 2200 : 500);
     }
   }
 
-  function schedulePeerLoss(link: PeerLink, delay: number): void {
-    clearPeerLoss();
-    peerLossTimer = window.setTimeout(() => {
-      peerLossTimer = null;
-      if (peer !== link || !sessionActive) return;
-      if (link.connectionState === 'connected') return;
-      onGuestLeft('Client connection lost.');
+  function schedulePeerLoss(entry: StationPeer, delay: number): void {
+    if (entry.lossTimer !== null) window.clearTimeout(entry.lossTimer);
+    entry.lossTimer = window.setTimeout(() => {
+      entry.lossTimer = null;
+      if (peers.get(entry.id) !== entry || !sessionActive) return;
+      if (entry.link.connectionState === 'connected') return;
+      onGuestLeft(entry.id, 'Client connection lost.');
     }, delay);
   }
 
-  function clearPeerLoss(): void {
-    if (peerLossTimer !== null) {
-      window.clearTimeout(peerLossTimer);
-      peerLossTimer = null;
+  function closePeer(id: string): void {
+    const entry = peers.get(id);
+    if (!entry) return;
+    peers.delete(id);
+    if (entry.lossTimer !== null) window.clearTimeout(entry.lossTimer);
+    entry.channel = null;
+    entry.link.close();
+    if (entry.roomStream) {
+      for (const other of peers.values()) other.mix.removePeerStream(entry.roomStream);
     }
-  }
-
-  function closePeer(stopPlayback: boolean): void {
-    const current = peer;
-    peer = null;
-    dataChannel = null;
-    peerGeneration += 1;
-    updateTestButton();
-    if (current) current.close();
-    if (stopPlayback) {
+    entry.mix.close();
+    if (talkingId === id) {
+      talkingId = null;
+      streamKeyed = false;
+      remotePtt = false;
+      stopVad();
       playback.setKeyed(false);
+      audio.setKeyed(false);
+      audio.setStreamMuted(false);
       playback.detach(true);
+      void syncKeying();
     }
-  }
-
-  function onGuestLeft(detail: string): void {
-    if (!sessionActive || ending) return;
-    clearPeerLoss();
-    closePeer(true);
-    remotePtt = false;
-    testPtt = false;
-    void syncKeying();
     updateTestButton();
-    updatePttUi();
-    setSessionState('Waiting for a client', 'idle', detail);
+    updateSessionForPeers();
   }
 
-  function wireDataChannel(channel: RTCDataChannel): void {
-    dataChannel = channel;
+  function closeAllPeers(): void {
+    for (const id of [...peers.keys()]) closePeer(id);
+  }
+
+  function onGuestLeft(id: string, detail: string): void {
+    if (!sessionActive || ending) return;
+    const wasTalking = talkingId === id;
+    closePeer(id);
+    if (wasTalking) {
+      talkingId = null;
+      streamKeyed = false;
+      remotePtt = false;
+      testPtt = false;
+      stopVad();
+      void syncKeying();
+    }
+    updatePttUi();
+    if (peers.size === 0) setSessionState('Waiting for a client', 'idle', detail);
+    else setSessionState(peerLabel(), 'live', detail);
+  }
+
+  function wireDataChannel(entry: StationPeer, channel: RTCDataChannel): void {
+    entry.channel = channel;
     channel.addEventListener('open', () => {
-      if (dataChannel !== channel || !sessionActive) return;
-      setSessionState('Client connected', 'live', 'Client is linked. PTT is available.');
+      if (peers.get(entry.id) !== entry || !sessionActive) return;
       updateTestButton();
       updatePttUi();
-      sendStatusNow();
+      sendStatusTo(entry);
+      updateSessionForPeers();
     });
     channel.addEventListener('message', (event) => {
-      if (dataChannel !== channel || !sessionActive) return;
-      void handleControlMessage(event.data);
+      if (peers.get(entry.id) !== entry || !sessionActive) return;
+      void handleControlMessage(entry, event.data);
     });
     channel.addEventListener('close', () => {
-      if (dataChannel !== channel) return;
-      onGuestLeft('Client disconnected.');
+      if (peers.get(entry.id) !== entry) return;
+      onGuestLeft(entry.id, 'Client disconnected.');
     });
     channel.addEventListener('error', () => undefined);
   }
 
-  async function handleControlMessage(raw: unknown): Promise<void> {
+  async function handleControlMessage(entry: StationPeer, raw: unknown): Promise<void> {
     if (typeof raw !== 'string') return;
     let message: { t?: unknown; on?: unknown };
     try {
@@ -1032,65 +1348,139 @@ export function mountStation(root: HTMLElement): () => void {
       return;
     }
     if (message.t === 'hello') {
-      sendStatusNow();
+      sendStatusTo(entry);
       return;
     }
     if (message.t === 'ptt' && typeof message.on === 'boolean') {
-      await handleRemotePtt(message.on);
+      await handleRemotePtt(entry, message.on);
     }
   }
 
-  async function handleRemotePtt(on: boolean): Promise<void> {
-    if (on && !serialReady) {
-      peer?.sendData({
-        t: 'ptt-ack',
-        on: true,
-        ok: false,
-        error: 'Serial PTT is not connected on the station.',
-      });
-      queueStatus();
+  async function handleRemotePtt(entry: StationPeer, on: boolean): Promise<void> {
+    if (on) {
+      if (talkingId !== null && talkingId !== entry.id) {
+        sendTo(entry, {
+          t: 'ptt-ack',
+          on: true,
+          ok: false,
+          error: 'Another client is transmitting.',
+        });
+        return;
+      }
+      if (!serialReady) {
+        sendTo(entry, {
+          t: 'ptt-ack',
+          on: true,
+          ok: false,
+          error: 'Serial PTT is not connected on the station.',
+        });
+        queueStatus();
+        return;
+      }
+      talkingId = entry.id;
+      remotePtt = true;
+      if (testPtt) {
+        // A local test and client PTT must not fight; client PTT wins.
+        testPtt = false;
+      }
+      attachPlayback(entry);
+      startVad();
+      // Holding PTT forces the key immediately; the stream only extends it.
+      void syncKeying();
+      sendTo(entry, { t: 'ptt-ack', on: true, ok: true });
+      updatePttUi();
       return;
     }
-    remotePtt = on;
-    if (on && testPtt) {
-      // A local test and client PTT must not fight; client PTT wins.
-      testPtt = false;
-    }
-    await syncKeying();
-    const keyed = serial.isKeyed;
-    peer?.sendData({
-      t: 'ptt-ack',
-      on,
-      ok: on ? keyed : !keyed,
-      ...(on && !keyed ? { error: 'The station could not key the radio.' } : {}),
-    });
+    // Release: unkey now only if nothing is still arriving. `streamKeyed` keeps
+    // the key up while the delayed tail plays, then the VAD drops it.
+    remotePtt = false;
+    if (talkingId === entry.id) talkingId = null;
+    void syncKeying();
+    sendTo(entry, { t: 'ptt-ack', on: false, ok: true });
     updatePttUi();
+  }
+
+  function startVad(): void {
+    if (vadTimer !== null) return;
+    vadOnTicks = 0;
+    vadOffTicks = 0;
+    vadTimer = window.setInterval(vadTick, VAD_INTERVAL_MS);
+  }
+
+  function stopVad(): void {
+    if (vadTimer !== null) {
+      window.clearInterval(vadTimer);
+      vadTimer = null;
+    }
+    vadOnTicks = 0;
+    vadOffTicks = 0;
+  }
+
+  /** Key/unkey the radio from the inbound audio stream, not from the button. */
+  function vadTick(): void {
+    if (!sessionActive) {
+      stopVad();
+      return;
+    }
+    const db = playback.inputLevelDb();
+    if (db >= VAD_ON_DB) {
+      vadOffTicks = 0;
+      vadOnTicks += 1;
+    } else if (db <= VAD_OFF_DB) {
+      vadOnTicks = 0;
+      vadOffTicks += 1;
+    }
+
+    if (!streamKeyed && vadOnTicks >= VAD_ON_TICKS) {
+      streamKeyed = true;
+      void syncKeying();
+    } else if (streamKeyed && vadOffTicks >= VAD_OFF_TICKS) {
+      streamKeyed = false;
+      void syncKeying();
+    }
+
+    if (!remotePtt && !streamKeyed && !testPtt) stopVad();
   }
 
   function syncKeying(): Promise<void> {
     keyingChain = keyingChain
       .then(async () => {
-        const want = remotePtt || testPtt;
+        const want = remotePtt || streamKeyed || testPtt;
         if (!serial.isOpen) {
           if (want) {
+            talkingId = null;
+            streamKeyed = false;
             remotePtt = false;
             testPtt = false;
+            stopVad();
           }
           playback.setKeyed(false);
+          audio.setKeyed(false);
+          audio.setStreamMuted(false);
           updatePttUi();
           return;
         }
         try {
           await serial.key(want);
         } catch (error) {
+          talkingId = null;
+          streamKeyed = false;
           remotePtt = false;
           testPtt = false;
+          stopVad();
           playback.setKeyed(false);
+          audio.setKeyed(false);
+          audio.setStreamMuted(false);
           toast(error instanceof Error ? error.message : 'Serial PTT failed.', 'error');
           void serial.key(false).catch(() => undefined);
         }
-        const keyed = serial.isKeyed && (remotePtt || testPtt);
+        // `want` covers the forced press as well as the stream-held tail; using
+        // only streamKeyed here meant the floor hold, playback gate and RX mute
+        // stayed off for the silent start of every over.
+        const keyed = serial.isKeyed && want;
         playback.setKeyed(keyed);
+        audio.setKeyed(keyed);
+        audio.setStreamMuted(keyed);
         if (keyed) armWatchdog();
         else clearWatchdog();
         updatePttUi();
@@ -1105,10 +1495,14 @@ export function mountStation(root: HTMLElement): () => void {
     txWatchdog = window.setTimeout(() => {
       txWatchdog = null;
       if (!remotePtt && !testPtt) return;
+      const talker = talkingId ? peers.get(talkingId) : null;
+      talkingId = null;
+      streamKeyed = false;
       remotePtt = false;
       testPtt = false;
+      stopVad();
       void syncKeying().then(() => {
-        peer?.sendData({ t: 'ptt-ack', on: false, ok: true, timedOut: true });
+        if (talker) sendTo(talker, { t: 'ptt-ack', on: false, ok: true, timedOut: true });
         toast('TX time limit reached — PTT released.', 'info');
       });
     }, MAX_TX_MS);
@@ -1127,11 +1521,15 @@ export function mountStation(root: HTMLElement): () => void {
     ui.pttLed.className = `ptt-led ${keyed ? 'is-keyed' : connected ? 'is-ready' : 'is-off'}`;
     if (keyed) {
       ui.pttTitle.textContent = 'Transmitting';
-      ui.pttSub.textContent = remotePtt ? 'Radio keyed from the client.' : 'Radio keyed by local test.';
+      ui.pttSub.textContent = remotePtt
+        ? 'Radio keyed from the client.'
+        : streamKeyed
+          ? 'Holding key: client audio still arriving.'
+          : 'Radio keyed by local test.';
     } else if (connected) {
       ui.pttTitle.textContent = 'Standby';
-      ui.pttSub.textContent = dataChannel?.readyState === 'open'
-        ? 'Client connected. PTT available.'
+      ui.pttSub.textContent = peers.size > 0
+        ? `${peerLabel()}. PTT available.`
         : 'Serial PTT ready. Waiting for a client.';
     } else {
       ui.pttTitle.textContent = 'PTT unavailable';
@@ -1140,7 +1538,7 @@ export function mountStation(root: HTMLElement): () => void {
   }
 
   function updateTestButton(): void {
-    const clientLinked = dataChannel !== null;
+    const clientLinked = peers.size > 0;
     const enabled = serial.isOpen && serialReady && !clientLinked && !ending;
     ui.testButton.disabled = !enabled;
     ui.testButton.textContent = clientLinked ? 'PTT controlled by client' : 'Hold to test PTT';
@@ -1196,10 +1594,14 @@ export function mountStation(root: HTMLElement): () => void {
       updateSerialUi();
     }
 
-    if (!serialReady && (remotePtt || testPtt)) {
+    if (!serialReady && (remotePtt || testPtt || streamKeyed)) {
       remotePtt = false;
+      streamKeyed = false;
       testPtt = false;
+      stopVad();
       playback.setKeyed(false);
+      audio.setKeyed(false);
+      audio.setStreamMuted(false);
       clearWatchdog();
       void serial.key(false).catch(() => undefined);
     }
@@ -1272,23 +1674,22 @@ export function mountStation(root: HTMLElement): () => void {
   }
 
   function startTestPtt(): void {
-    if (ui.testButton.disabled || dataChannel !== null) return;
+    if (ui.testButton.disabled || peers.size > 0) return;
     if (testPtt) return;
     testPtt = true;
     void syncKeying();
   }
 
   function queueStatus(): void {
-    if (!dataChannel || dataChannel.readyState !== 'open' || statusTimer !== null) return;
+    if (peers.size === 0 || statusTimer !== null) return;
     statusTimer = window.setTimeout(() => {
       statusTimer = null;
       sendStatusNow();
     }, STATUS_THROTTLE_MS);
   }
 
-  function sendStatusNow(): void {
-    if (!dataChannel || dataChannel.readyState !== 'open') return;
-    const payload: StationStatusPayload = {
+  function statusPayload(): StationStatusPayload {
+    return {
       t: 'status',
       name: stationName(),
       serialReady: serial.isOpen && serialReady,
@@ -1298,7 +1699,14 @@ export function mountStation(root: HTMLElement): () => void {
       squelchEnabled: lastMeter?.enabled ?? squelchSettings.enabled,
       txTimeoutMs: MAX_TX_MS,
     };
-    peer?.sendData(payload);
+  }
+
+  function sendStatusTo(entry: StationPeer): void {
+    sendTo(entry, statusPayload());
+  }
+
+  function sendStatusNow(): void {
+    for (const entry of peers.values()) sendStatusTo(entry);
   }
 
   async function endSession(): Promise<void> {
@@ -1314,12 +1722,14 @@ export function mountStation(root: HTMLElement): () => void {
       window.clearTimeout(statusTimer);
       statusTimer = null;
     }
-    clearPeerLoss();
     clearWatchdog();
+    stopVad();
+    talkingId = null;
+    streamKeyed = false;
     remotePtt = false;
     testPtt = false;
 
-    closePeer(true);
+    closeAllPeers();
     try {
       signaling?.sendLeave();
     } catch {
@@ -1327,8 +1737,6 @@ export function mountStation(root: HTMLElement): () => void {
     }
     signaling?.close();
     signaling = null;
-    peer = null;
-    dataChannel = null;
     room = null;
 
     playback.stop();
@@ -1407,6 +1815,15 @@ export function mountStation(root: HTMLElement): () => void {
     toast('Link base updated.', 'success');
   });
 
+  ui.inputHighpass.addEventListener('input', () => {
+    inputFilters.highpassHz = Number(ui.inputHighpass.value);
+    applyInputFilterChange();
+  });
+  ui.inputLowpass.addEventListener('input', () => {
+    inputFilters.lowpassHz = Number(ui.inputLowpass.value);
+    applyInputFilterChange();
+  });
+
   ui.squelchEnabled.addEventListener('change', () => {
     squelchSettings.enabled = ui.squelchEnabled.checked;
     applySquelchControls();
@@ -1439,6 +1856,27 @@ export function mountStation(root: HTMLElement): () => void {
     audio.relearnFloor();
     toast('Relearning the noise floor from the current input.', 'info');
   });
+  ui.relearnSeconds.addEventListener('change', () => {
+    squelchSettings.relearnSeconds = Number(ui.relearnSeconds.value) || 0;
+    applyRelearnControls();
+    handleSquelchChanged();
+  });
+  ui.flatnessRelearn.addEventListener('input', () => {
+    const percent = Number(ui.flatnessRelearn.value);
+    squelchSettings.flatnessRelearn = percent / 100;
+    ui.flatnessOut.textContent = percent > 0 ? `${percent}%` : 'off';
+    handleSquelchChanged();
+  });
+  ui.pttHold.addEventListener('change', () => {
+    squelchSettings.pttHoldSeconds = Number(ui.pttHold.value) || 0;
+    applyRelearnControls();
+    handleSquelchChanged();
+  });
+  ui.lookahead.addEventListener('change', () => {
+    squelchSettings.lookaheadMs = Number(ui.lookahead.value) || 0;
+    applyRelearnControls();
+    handleSquelchChanged();
+  });
 
   ui.inputSelect.addEventListener('change', () => {
     storedInput = ui.inputSelect.value;
@@ -1463,6 +1901,12 @@ export function mountStation(root: HTMLElement): () => void {
     audio.setMonitor(on);
   });
   audio.setMonitor(storedMonitor);
+
+  ui.bitrateSelect.addEventListener('change', () => {
+    const kbps = setOpusBitrateKbps(Number(ui.bitrateSelect.value));
+    ui.bitrateSelect.value = String(kbps);
+    toast(`Station bitrate capped at ${kbps} kbps; applies to the next client connection.`, 'info');
+  });
 
   ui.serialButton.addEventListener('click', () => void toggleSerial());
   ui.changePort.addEventListener('click', () => void chooseAnotherPort());
@@ -1522,7 +1966,7 @@ export function mountStation(root: HTMLElement): () => void {
       /* ignore */
     }
     signaling?.close();
-    peer?.close();
+    closeAllPeers();
     playback.stop();
     audio.stop();
   };
@@ -1535,9 +1979,10 @@ export function mountStation(root: HTMLElement): () => void {
     ending = true;
     if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
     if (statusTimer !== null) window.clearTimeout(statusTimer);
-    clearPeerLoss();
+    if (latencyTimer !== null) window.clearInterval(latencyTimer);
+    stopVad();
     clearWatchdog();
-    peer?.close();
+    closeAllPeers();
     signaling?.close();
     playback.stop();
     audio.stop();

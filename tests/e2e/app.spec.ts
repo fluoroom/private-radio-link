@@ -15,37 +15,6 @@ type SerialWindow = Window & {
 };
 
 /**
- * Headless Chromium does not decode a remote WebRTC audio track for Web Audio
- * until that stream has also been attached to a playing <audio> element. Prime
- * it with an almost-silent element, then let Private Radio Link's own Web Audio
- * chain (filters, NR, meters) consume the stream. This is only a test harness.
- */
-async function primeRemoteAudioInHeadless(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    const OriginalPeerConnection = window.RTCPeerConnection;
-    const elements: HTMLAudioElement[] = [];
-    (window as unknown as { __primeAudio: HTMLAudioElement[] }).__primeAudio = elements;
-
-    window.RTCPeerConnection = class extends OriginalPeerConnection {
-      constructor(...args: ConstructorParameters<typeof RTCPeerConnection>) {
-        super(...args);
-        this.addEventListener('track', (event) => {
-          if (event.track.kind !== 'audio') return;
-          const stream = event.streams[0] ?? new MediaStream([event.track]);
-          const audio = document.createElement('audio');
-          audio.srcObject = stream;
-          audio.autoplay = true;
-          audio.volume = 0.0001;
-          document.body.append(audio);
-          elements.push(audio);
-          void audio.play().catch(() => undefined);
-        });
-      }
-    };
-  });
-}
-
-/**
  * Injects a fake Web Serial port so the station can be exercised end-to-end.
  * The fake records every setSignals call for assertions.
  */
@@ -105,7 +74,9 @@ test('landing page presents both modes', async ({ page }) => {
   await page.screenshot({ path: 'test-results/home.png', fullPage: true });
 
   await page.goto('/client');
-  await expect(page.getByText('Open the link from your station')).toBeVisible();
+  await expect(page.getByText('Scan the station QR')).toBeVisible();
+  await expect(page.locator('#scan-card')).toBeVisible();
+  await expect(page.locator('#link-input')).toBeVisible();
   await page.screenshot({ path: 'test-results/client-entry.png', fullPage: true });
 });
 
@@ -115,7 +86,6 @@ test('station and client connect, key serial PTT, and release safely', async ({ 
   const clientErrors: string[] = [];
 
   await installFakeSerial(page);
-  await primeRemoteAudioInHeadless(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/station');
   await expect(page.locator('#btn-start')).toBeEnabled();
@@ -158,6 +128,15 @@ test('station and client connect, key serial PTT, and release safely', async ({ 
   await expect(page.locator('#ptt-title')).toHaveText('Standby');
   await page.screenshot({ path: 'test-results/station-live.png', fullPage: true });
 
+  // The receiver band-pass is live and reflected in the summary (defaults are
+  // 100 Hz – 3.5 kHz).
+  await page.locator('#input-lowpass').evaluate((element) => {
+    (element as HTMLInputElement).value = '3000';
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(page.locator('#input-lowpass-out')).toHaveText('3 kHz');
+  await expect(page.locator('#filter-summary')).toContainText('100 Hz – 3 kHz');
+
   // The fake microphone is a steady tone, which the discriminator squelch
   // correctly treats as noise. Disable it so the audio path can be asserted.
   await page.locator('#squelch-enabled').uncheck({ force: true });
@@ -165,7 +144,6 @@ test('station and client connect, key serial PTT, and release safely', async ({ 
 
   const client = await context.newPage();
   await installFakeSerial(client);
-  await primeRemoteAudioInHeadless(client);
   const errors = collectErrors(client, 'client');
   clientErrors.push(...errors);
   await client.setViewportSize({ width: 390, height: 844 });
@@ -273,7 +251,6 @@ test('station and client connect, key serial PTT, and release safely', async ({ 
 
 test('client PTT stays disabled until the station serial PTT is ready', async ({ context, page }) => {
   await installFakeSerial(page);
-  await primeRemoteAudioInHeadless(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/station');
   await page.locator('#station-name').fill('Serial Off Station');
@@ -283,7 +260,6 @@ test('client PTT stays disabled until the station serial PTT is ready', async ({
 
   const client = await context.newPage();
   await installFakeSerial(client);
-  await primeRemoteAudioInHeadless(client);
   await client.setViewportSize({ width: 390, height: 844 });
   await client.goto(clientUrl!);
   await client.locator('#connect-btn').click();
@@ -336,4 +312,63 @@ test('theme follows the OS or can be forced dark or light', async ({ page }) => 
   await page.goto('/client');
   await expect(html).toHaveAttribute('data-theme', 'light');
   await page.screenshot({ path: 'test-results/client-entry-light.png', fullPage: true });
+});
+
+test('two clients share the room, hear each other and key one at a time', async ({ context, page }) => {
+  test.setTimeout(120_000);
+  await installFakeSerial(page);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/station');
+  await page.locator('#btn-start').click();
+  await expect(page.locator('#session-live')).toBeVisible({ timeout: 20_000 });
+  await page.locator('#btn-serial').click();
+  await expect(page.locator('#serial-badge')).toContainText(/ready/i, { timeout: 10_000 });
+  await page.locator('#squelch-enabled').uncheck({ force: true });
+  const url = (await page.locator('#client-url').textContent())?.trim();
+
+  const clientA = await context.newPage();
+  await installFakeSerial(clientA);
+  await clientA.goto(url!);
+  await clientA.locator('#connect-btn').click();
+  await expect(clientA.locator('#ptt-button')).toBeEnabled({ timeout: 25_000 });
+
+  const clientB = await context.newPage();
+  await installFakeSerial(clientB);
+  await clientB.goto(url!);
+  await clientB.locator('#connect-btn').click();
+  await expect(clientB.locator('#ptt-button')).toBeEnabled({ timeout: 25_000 });
+
+  await expect(page.locator('#session-state')).toContainText('2 clients connected', { timeout: 10_000 });
+
+  // A talks: the station keys, the radio TX gets A's audio and B hears it.
+  const boxA = await clientA.locator('#ptt-button').boundingBox();
+  await clientA.mouse.move(boxA!.x + boxA!.width / 2, boxA!.y + boxA!.height / 2);
+  await clientA.mouse.down();
+  await expect(clientA.locator('#ptt-label')).toHaveText('ON AIR');
+  await expect
+    .poll(
+      () =>
+        clientB.evaluate(() => {
+          const wrap = document.querySelector('#ptt-wrap');
+          return Number.parseFloat(getComputedStyle(wrap as Element).getPropertyValue('--level'));
+        }),
+      { timeout: 8000 },
+    )
+    .toBeGreaterThan(0);
+  await expect
+    .poll(async () => (await page.locator('#tx-db').textContent())?.trim(), { timeout: 8000 })
+    .not.toBe('—');
+  await clientA.mouse.up();
+  await expect(clientA.locator('#ptt-label')).toHaveText('Hold to talk');
+
+  // B can take over once A is off the air.
+  const boxB = await clientB.locator('#ptt-button').boundingBox();
+  await clientB.mouse.move(boxB!.x + boxB!.width / 2, boxB!.y + boxB!.height / 2);
+  await clientB.mouse.down();
+  await expect(clientB.locator('#ptt-label')).toHaveText('ON AIR');
+  await clientB.mouse.up();
+
+  await clientA.close();
+  await clientB.close();
+  await page.locator('#btn-end').click();
 });

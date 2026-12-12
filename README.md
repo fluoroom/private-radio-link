@@ -1,7 +1,7 @@
 # Private Radio Link
 
 A private, self-hosted radio link for your own repeater/base station — think
-EchoLink, but one station, one link, no accounts, and no audio touching your server.
+EchoLink, but one station, one link, a small room, no accounts, and no audio touching your server.
 
 - **Station mode** runs on a desktop browser next to the radio. It keys PTT over a
   USB serial interface (DTR/RTS only), takes audio from the receiver/discriminator,
@@ -122,7 +122,8 @@ npx playwright install chromium
 4. Choose the **radio input** (receiver/discriminator) and **radio output** (radio TX
    USB sound card) devices. The station keeps its microphone stream raw: echo
    cancellation, noise suppression and AGC are disabled by default.
-5. Tune the **noise squelch** for unsquelched discriminator audio (see below).
+5. Trim the receiver audio with the **Receiver filter** (high-pass/low-pass) and tune
+   the **noise squelch** for unsquelched discriminator audio (see below).
 6. Connect the serial PTT interface:
    - pick the port, baud rate (default 9600), and lines:
      **RTS**, **DTR**, or both (both is the default);
@@ -138,24 +139,70 @@ starts.
 The top bar has a three-way **Auto / Dark / Light** theme control. Auto follows the
 OS/browser and updates live when the system theme changes.
 
+### Receiver band-pass
+
+The radio input runs through a two-pole high-pass and low-pass before the squelch
+gate, the encoder and the local monitor:
+
+- **High-pass** — 20 to 500 Hz, default **100 Hz**. Removes rumble, mains hum and
+  HVAC/desk noise picked up by the radio's audio lead.
+- **Low-pass** — 1 to 12 kHz, default **3.5 kHz**. Removes discriminator hiss and
+  high-frequency noise; **12 kHz** is full bandwidth at the 24 kHz voice rate.
+
+Both are live (no restart), persisted per station, and applied *before* the squelch
+detector, so the level meter and the learned floor reflect exactly what is sent. A
+**300 Hz / 3 kHz** setting matches the client's **Voice** preset and is a good
+starting point for speech; open the low-pass up for wideband or music sources.
+
 ### Noise squelch for direct-discriminator audio
 
 Many radios tap audio before squelch, so the station input is constant noise between
 signals. The built-in detector:
 
-- measures RMS level and spectral flatness from the live input;
+- measures RMS level and **instant** spectral flatness from the live input (no
+  cross-frame averaging — the number on screen is what the squelch is using);
 - learns the current noise floor while muted (fast down, very slow up);
-- opens the audio gate when the signal rises above the floor by the configured
-  threshold (Auto mode, default +6 dB), with hysteresis and a short hold;
-- can instead use a fixed absolute dBFS threshold (Manual mode);
+- re-anchors the floor to a slow average of the noise level while muted, every
+  every N seconds (default: **off, drift only**), and only while flatness says the
+  input is noise (**Relearn while noise-like**, default **45 %**);
+- opens the audio gate on the first of: the level rising above the floor by the
+  configured threshold (Auto mode, default **+3 dB**), a fast level attack, or a
+  flatness collapse to a signal spectrum — the last one is what catches FM quieting,
+  where the carrier *drops* the discriminator noise and the speech can sit below the
+  learned floor;
+- holds while the input stays tonal and re-anchors **300 ms** after it goes back to
+  noise, so the tail after a transmission is short;
+- freezes floor learning while the station is keyed and for a configurable hold after
+  unkey (**Hold floor after PTT**: Off / 0.1 / 0.25 / 0.5 / 1 s, default **0.25 s**),
+  so the TX transition and receiver desense are never learned as noise;
+- keys the radio **immediately on PTT** (holding the button reserves the talker slot
+  and forces the key), but **does not unkey on release while client audio is still
+  arriving**: the inbound stream holds the key until it has been silent for ~0.5 s,
+  so the delayed tail plays in full. A **120 ms pre-roll** buffers the client's voice
+  before the key gate, so the first syllable is not clipped while the radio comes up;
+- runs the gate **ahead of the audio** (look-ahead, default **80 ms**, selectable
+  Off/40/80/120), so the onset of a word is already inside an open gate instead of
+  being clipped. This is pure added receive latency while squelch is enabled — set it
+  lower for a snappier link, higher if first syllables clip. It is bypassed when
+  squelch is off.
+- can instead use a fixed absolute dBFS threshold (Manual mode, level only);
 - shows live level, learned floor, SNR, threshold, and OPEN/MUTED state;
 - has separate attack and release controls (defaults 3 ms and 25 ms) for the
-  gate ramp, with no look-ahead delay;
+  gate ramp, independent of the look-ahead delay;
 - can be disabled entirely, and the floor can be relearned from the UI.
 
 Auto mode is the right starting point: tune the radio's volume so noise sits around
 -55 to -45 dBFS, then adjust the threshold so quiet speech opens the gate but noise
 does not. The gate ramps are click-free.
+
+The relearn controls handle a drifting band or an input whose level changed after the
+session started. The re-anchor only uses the *slow* noise average, and only after the
+input has looked like noise for a moment, so a signal that starts while the floor is
+tracking cannot drag the floor up with it — that failure mode is what keeps a squelch
+silent on speech. When flatness gating is enabled, the interval is also gated by it,
+so a steady carrier below the open threshold cannot capture the floor. Set
+**Relearn floor** to *Off* to fall back to the original slow drift, or raise the
+flatness value if the local noise reads as tonal (hum, whine).
 
 ### Serial PTT details
 
@@ -177,7 +224,11 @@ does not. The gate ramps are click-free.
 
 ## Client mode
 
-Scan the QR from the station, or open the posted `/c/<room>` link.
+Open `/client` on the phone: the **camera scanner is the default**, with the manual
+link field directly below it. Point the camera at the station's QR — it decodes
+locally (jsQR, no network round-trip) and lands on `/c/<room>`. If the camera is not
+available or permission is denied, paste the full link instead. Opening the posted
+`/c/<room>` link directly skips the entry screen.
 
 1. Tap **Connect** (this is also the gesture browsers require for audio/mic).
 2. Allow microphone access.
@@ -305,7 +356,22 @@ is active.
 
 **Squelch never opens / chops speech.** Lower the Auto threshold (or switch to Manual
 and lower the absolute threshold), check input level, and press **Relearn noise
-floor** while the radio is quiet.
+floor** while the radio is quiet. If the band noise drifts during a session, lower
+**Relearn floor → Every N seconds** for a drifting band (0.25 s tracks fast QSB;
+default is off, drift only); if a weak carrier below the threshold keeps getting
+absorbed, lower **Relearn while noise-like** (45 % default) or switch it off.
+
+**Squelch reacts in ~1 s steps.** The squelch loop runs on the page timer, and Chrome
+throttles timers in hidden tabs (down to once per second, then once per minute). Keep
+the station page visible — its own window or a second monitor — while a session is
+live.
+
+**PTT keys the radio but both directions are silent.** Confirm the link is `connected`
+(client settings show direct/relayed) and that RTP is moving in
+`chrome://webrtc-internals`. If RTP flows but no audio is heard, the browser is not
+decoding the remote track into Web Audio; reload the page so the remote-audio tap is
+set up, and make sure the tab is not muted. The app attaches each remote stream to a
+hidden, inaudible `<audio>` element for exactly this reason.
 
 **Client cannot connect from cellular, works on Wi-Fi.** The WebRTC direct path is
 failing; configure TURN. The UI's connection path in client settings can confirm
@@ -341,13 +407,47 @@ client browser ──WSS signaling──► Cloudflare ──► Node (this repo
 ```
 
 The Node server serves the SPA and relays offer/answer/ICE messages between exactly
-one station and one client per room. No audio code runs on the server.
+one station and any number of clients per room. No audio code runs on the server:
+the station browser is the audio hub, mixing the radio and the clients for each peer.
+
+### Room audio
+
+The station browser is the mixer for everyone in the room:
+
+- The radio RX (post-squelch) is mixed with the other clients' microphones and sent
+  to each client, so every phone hears both the receiver and whoever is talking.
+- While anyone is keyed, the station **mutes the radio RX stream to all clients** —
+  receiver audio is never streamed during a transmission. The local monitor is
+  unaffected.
+- A client's microphone is silent unless it holds PTT, so the mix is quiet by default.
+- A client **mutes its own receive chain while holding PTT** (always on, not a
+  setting), so the phone speaker cannot feed back into its microphone or into the radio.
+- One talker at a time: a second PTT while someone is transmitting is answered with
+  "Another client is transmitting." and does not key the radio.
+
+### Audio format
+
+The browser-side graph (station capture, band-pass, squelch, client filters) runs at
+**24 kHz mono** — a 12 kHz Nyquist limit, which is 3× the ~3.5 kHz band the receiver
+filter actually passes. The WebRTC track is 24 kHz and the browser resamples it for
+the codec, but **Opus always uses a 48 kHz RTP clock** (`a=rtpmap:111
+opus/48000/2`); lowering the graph rate does not change the wire format or the
+codec's bandwidth, it only cuts graph/FFT work. Useful audio bandwidth is set by the
+station's low-pass (default 3.5 kHz), not by the sample rate.
+
+Opus is capped with `maxaveragebitrate` in the SDP fmtp line, on the local offer
+(station uplink) and answer (client uplink). The cap is selectable — **Voice
+bitrate** in the station's Radio audio panel and in the client settings — with
+options 12/16/20/24/32/40/48/64 kbps and a default of **32 kbps**. A change applies
+to the next connection.
 
 ---
 
 ## Known limitations
 
-- One client per station at a time (the room has a single guest slot).
+- One talker at a time: while a client holds PTT, other clients get a "busy" reply
+  instead of keying over it.
+- The station browser is the mixer; with more clients it does more Web Audio work.
 - The station page itself is not password protected; the secret link is the access
   model. Use Cloudflare Access or a reverse-proxy rule if you want to lock the
   station route too.

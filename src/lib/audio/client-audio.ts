@@ -9,6 +9,7 @@ import {
   filterPreset,
   type FilterId,
 } from './constants';
+import { RemoteAudioPrimer } from './remote-audio';
 
 interface SinkableContext extends AudioContext {
   setSinkId?: (sinkId: string) => Promise<void>;
@@ -34,12 +35,15 @@ export class ClientAudio {
 
   private rxSource: MediaStreamAudioSourceNode | null = null;
   private rxStream: MediaStream | null = null;
+  private readonly rxTap = new RemoteAudioPrimer();
   private rxHighpass: BiquadFilterNode | null = null;
   private rxLowpass: BiquadFilterNode | null = null;
   private rxNr: GainNode | null = null;
   private rxAnalyser: AnalyserNode | null = null;
   private rxVolume: GainNode | null = null;
   private rxLimiter: DynamicsCompressorNode | null = null;
+  private rxMute: GainNode | null = null;
+  private rxMuted = false;
   private meterTimer: number | null = null;
   private timeData: Float32Array<ArrayBuffer> | null = null;
   private lastNrTarget = 1;
@@ -74,6 +78,8 @@ export class ClientAudio {
   async start(micId = '', outputId = ''): Promise<MediaStreamTrack> {
     if (this.ctx) throw new Error('Client audio is already running.');
 
+    // Native device rate: the phone already resamples for Opus, and a non-native
+    // context adds a resampler stage on both the mic and the playback path.
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     this.ctx = ctx;
     try {
@@ -126,6 +132,7 @@ export class ClientAudio {
     void this.ctx.resume().catch(() => undefined);
     this.detachRemote(true);
     this.rxStream = stream;
+    this.rxTap.attach(stream);
     this.rxSource = this.ctx.createMediaStreamSource(stream);
 
     this.rxHighpass = this.ctx.createBiquadFilter();
@@ -155,13 +162,20 @@ export class ClientAudio {
     this.rxLimiter.attack.value = 0.002;
     this.rxLimiter.release.value = 0.1;
 
+    // Hard mute for the whole receive chain while PTT is held. Not exposed as a
+    // setting: hearing the link while transmitting feeds the phone's own audio
+    // back into the microphone (and into the radio), so it is always muted.
+    this.rxMute = this.ctx.createGain();
+    this.rxMute.gain.value = this.rxMuted ? 0 : 1;
+
     this.rxSource.connect(this.rxHighpass);
     this.rxHighpass.connect(this.rxLowpass);
     this.rxLowpass.connect(this.rxAnalyser);
     this.rxAnalyser.connect(this.rxNr);
     this.rxNr.connect(this.rxVolume);
     this.rxVolume.connect(this.rxLimiter);
-    this.rxLimiter.connect(this.ctx.destination);
+    this.rxLimiter.connect(this.rxMute);
+    this.rxMute.connect(this.ctx.destination);
 
     this.applyFilter(this.filter);
     this.meterTimer = window.setInterval(() => this.tick(), 60);
@@ -195,6 +209,11 @@ export class ClientAudio {
 
   setTransmitting(on: boolean): void {
     if (this.micTrack) this.micTrack.enabled = on;
+    // Always mute the receive chain while transmitting (not configurable).
+    this.rxMuted = on;
+    if (this.ctx && this.rxMute) {
+      this.rxMute.gain.setTargetAtTime(on ? 0 : 1, this.ctx.currentTime, 0.01);
+    }
     if (on) void this.ctx?.resume().catch(() => undefined);
   }
 
@@ -252,6 +271,7 @@ export class ClientAudio {
       window.clearInterval(this.meterTimer);
       this.meterTimer = null;
     }
+    this.rxTap.detach();
     this.rxSource?.disconnect();
     this.rxHighpass?.disconnect();
     this.rxLowpass?.disconnect();
@@ -259,6 +279,7 @@ export class ClientAudio {
     this.rxNr?.disconnect();
     this.rxVolume?.disconnect();
     this.rxLimiter?.disconnect();
+    this.rxMute?.disconnect();
     if (stopTracks) this.rxStream?.getTracks().forEach((track) => track.stop());
     this.rxSource = null;
     this.rxHighpass = null;
@@ -267,6 +288,7 @@ export class ClientAudio {
     this.rxNr = null;
     this.rxVolume = null;
     this.rxLimiter = null;
+    this.rxMute = null;
     this.rxStream = null;
     this.timeData = null;
   }

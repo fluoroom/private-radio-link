@@ -10,7 +10,10 @@ playwright-report/
 blob-report/
 coverage/
 .playwright/
+.npm-cache/
 *.log
 .DS_Store
 Dockerfile
 docker-compose.yml
+
+.docker-config/

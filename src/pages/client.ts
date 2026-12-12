@@ -5,6 +5,7 @@ import { clientPath } from '../lib/router';
 import { loadSetting, saveSetting } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { keepScreenAwake } from '../lib/wake-lock';
+import { cameraErrorMessage, startQrScanner, type QrScannerHandle } from '../lib/qr-scan';
 import { brand } from '../ui/chrome';
 import { themeSwitch } from '../ui/theme-switch';
 import {
@@ -18,6 +19,11 @@ import {
   type FilterId,
 } from '../lib/audio/constants';
 import { friendlyMediaError, listAudioDevices } from '../lib/audio/station-audio';
+import {
+  OPUS_BITRATE_OPTIONS_KBPS,
+  getOpusBitrateKbps,
+  setOpusBitrateKbps,
+} from '../lib/audio/bitrate';
 import { PeerLink, loadIceServers, type PeerCallbacks, type PeerSignal } from '../lib/peer';
 import { SignalClient, signalingUrl, type ServerMessage } from '../lib/signaling';
 
@@ -55,6 +61,23 @@ function clampSetting(value: unknown, min: number, max: number, fallback: number
 function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => void {
   document.title = 'Client — Private Radio Link';
   document.body.className = 'page-client page-client-entry';
+
+  const video = el('video', { id: 'scan-video', class: 'scan-video' });
+  video.muted = true;
+  video.setAttribute('playsinline', '');
+  video.setAttribute('autoplay', '');
+  const scanStatus = el('p', { id: 'scan-status', class: 'scan-status' }, [
+    'Point the camera at the QR on the station screen.',
+  ]);
+  const scanButton = el('button', { id: 'scan-start', class: 'btn btn-ghost', type: 'button' }, [
+    'Use camera',
+  ]);
+  const scanCard = el('div', { id: 'scan-card', class: 'scan-card' }, [
+    el('div', { class: 'scan-frame' }, [video, el('div', { class: 'scan-reticle' })]),
+    scanStatus,
+    scanButton,
+  ]);
+
   const input = el('input', {
     id: 'link-input',
     type: 'text',
@@ -69,6 +92,44 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
     input,
     el('button', { class: 'btn btn-primary', type: 'submit' }, ['Open link']),
   ]);
+
+  let scanner: QrScannerHandle | null = null;
+  let starting = false;
+  let retryTimer: number | null = null;
+
+  function handleScan(text: string): void {
+    const room = extractRoom(text);
+    if (room) {
+      window.location.href = clientPath(room);
+      return;
+    }
+    scanStatus.textContent = 'That QR is not a Private Radio Link link.';
+    retryTimer = window.setTimeout(() => {
+      retryTimer = null;
+      void startScan();
+    }, 900);
+  }
+
+  async function startScan(): Promise<void> {
+    if (starting || scanner) return;
+    starting = true;
+    scanButton.disabled = true;
+    scanStatus.textContent = 'Starting the camera…';
+    try {
+      scanner = await startQrScanner(video, handleScan);
+      scanCard.classList.add('is-live');
+      scanStatus.textContent = 'Point the camera at the QR on the station screen.';
+      scanButton.hidden = true;
+    } catch (cameraError) {
+      scanStatus.textContent = cameraErrorMessage(cameraError);
+      scanButton.hidden = false;
+      scanButton.disabled = false;
+    } finally {
+      starting = false;
+    }
+  }
+
+  scanButton.addEventListener('click', () => void startScan());
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -94,14 +155,16 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
       el('div', { class: 'join-card' }, [
         el('div', { class: 'join-mark' }, [icon('link')]),
         el('p', { class: 'eyebrow', text: 'CLIENT MODE' }),
-        el('h1', {}, ['Open the link from your station']),
+        el('h1', {}, ['Scan the station QR']),
         el('p', { class: 'join-copy' }, [
-          'Scan the QR shown in Station mode, or paste the client link below. Links contain a private one-time room.',
+          'Point the camera at the QR shown in Station mode. Links contain a private one-time room.',
         ]),
+        scanCard,
+        el('div', { class: 'scan-divider' }, [el('span', {}, ['or paste the link'])]),
         form,
         errorNode,
         el('p', { class: 'hint' }, [
-          'The phone needs HTTPS for microphone access. Audio connects directly between browsers; this server only relays signaling.',
+          'The phone needs HTTPS for camera and microphone access. Audio connects directly between browsers; this server only relays signaling.',
         ]),
         el('a', { class: 'text-link', href: '/' }, ['Back to mode chooser']),
       ]),
@@ -109,8 +172,12 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
   ]);
 
   root.append(page);
-  input.focus({ preventScroll: true });
-  return () => undefined;
+  // Camera is the default path; the link form stays right below it.
+  void startScan();
+  return () => {
+    scanner?.stop();
+    if (retryTimer !== null) window.clearTimeout(retryTimer);
+  };
 }
 
 export function mountClient(root: HTMLElement, roomParam: string | null): () => void {
@@ -201,6 +268,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     dialog: $<HTMLDialogElement>('#settings-dialog'),
     micSelect: $<HTMLSelectElement>('#mic-select'),
     outputSelect: $<HTMLSelectElement>('#output-select'),
+    bitrateSelect: $<HTMLSelectElement>('#bitrate-select'),
     outputNote: $<HTMLElement>('#output-note'),
     pathValue: $<HTMLElement>('#path-value'),
     dialogStation: $<HTMLElement>('#dialog-station'),
@@ -370,6 +438,15 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         ]),
         el('p', { id: 'output-note', class: 'hint', hidden: true }, [
           'This browser does not support choosing an output device; audio uses the system route.',
+        ]),
+        el('label', { class: 'field' }, [
+          el('span', {}, ['Uplink bitrate']),
+          el('select', { id: 'bitrate-select' }, OPUS_BITRATE_OPTIONS_KBPS.map((kbps) =>
+            el('option', { value: String(kbps) }, [`${kbps} kbps`]),
+          )),
+        ]),
+        el('p', { class: 'hint' }, [
+          'Opus bitrate cap for your microphone; it applies on the next connect. The stream clock stays 48 kHz.',
         ]),
         el('div', { class: 'field theme-field' }, [
           el('span', {}, ['Theme']),
@@ -1148,6 +1225,13 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     saveSetting('client.micGain', micGain);
   });
   ui.nrToggle.addEventListener('change', () => setNr(ui.nrToggle.checked));
+
+  ui.bitrateSelect.value = String(getOpusBitrateKbps());
+  ui.bitrateSelect.addEventListener('change', () => {
+    const kbps = setOpusBitrateKbps(Number(ui.bitrateSelect.value));
+    ui.bitrateSelect.value = String(kbps);
+    toast(`Uplink bitrate capped at ${kbps} kbps; applied on the next connect.`, 'info');
+  });
 
   ui.micSelect.addEventListener('change', () => {
     const next = ui.micSelect.value;

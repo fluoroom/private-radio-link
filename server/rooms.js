@@ -38,9 +38,9 @@ export function sendError(ws, code, message) {
 
 export class RoomRegistry {
   constructor() {
-    /** @type {Map<string, {host: any, guest: any, name: string, createdAt: number}>} */
+    /** @type {Map<string, {host: any, guests: Map<string, any>, name: string, createdAt: number, nextGuest: number}>} */
     this.rooms = new Map();
-    /** @type {Map<any, {role: 'host'|'guest', room: string}>} */
+    /** @type {Map<any, {role: 'host'|'guest', room: string, id?: string}>} */
     this.clients = new Map();
   }
 
@@ -70,16 +70,17 @@ export class RoomRegistry {
 
     this.rooms.set(room, {
       host: ws,
-      guest: null,
+      guests: new Map(),
       name: cleanStationName(name),
       createdAt: Date.now(),
+      nextGuest: 1,
     });
     this.clients.set(ws, { role: 'host', room });
     send(ws, { t: 'hosted', room });
     return true;
   }
 
-  /** Join the single guest slot of a hosted room. */
+  /** Join a hosted room. Every guest gets its own id and peer connection. */
   join(ws, room) {
     if (!isValidRoomId(room)) {
       sendError(ws, 'bad-room', 'Invalid room token.');
@@ -94,24 +95,26 @@ export class RoomRegistry {
       sendError(ws, 'room-not-found', 'This station link is offline or has expired.');
       return false;
     }
-    if (entry.guest && isOpen(entry.guest)) {
-      sendError(ws, 'room-busy', 'Someone else is already connected to this station.');
-      return false;
-    }
-    if (entry.guest) {
-      this.clients.delete(entry.guest);
-      entry.guest = null;
+
+    // Drop sockets that died without a close event before assigning a new id.
+    for (const [staleId, staleWs] of entry.guests) {
+      if (!isOpen(staleWs)) entry.guests.delete(staleId);
     }
 
-    entry.guest = ws;
-    this.clients.set(ws, { role: 'guest', room });
-    send(ws, { t: 'joined', name: entry.name });
-    send(entry.host, { t: 'peer-joined' });
+    const id = `g${entry.nextGuest}`;
+    entry.nextGuest += 1;
+    entry.guests.set(id, ws);
+    this.clients.set(ws, { role: 'guest', room, id });
+    send(ws, { t: 'joined', name: entry.name, id });
+    send(entry.host, { t: 'peer-joined', id });
     return true;
   }
 
-  /** Relay an opaque SDP/ICE payload to the other member of the room. */
-  signal(ws, data) {
+  /**
+   * Relay an opaque SDP/ICE payload. Host messages must name the guest with
+   * `to`; guest messages are addressed to the host and tagged with `from`.
+   */
+  signal(ws, data, to) {
     const membership = this.clients.get(ws);
     if (!membership) {
       sendError(ws, 'not-in-room', 'Join a room before signaling.');
@@ -126,16 +129,26 @@ export class RoomRegistry {
       sendError(ws, 'room-gone', 'This room no longer exists.');
       return false;
     }
-    const target = membership.role === 'host' ? entry.guest : entry.host;
-    if (!target || !isOpen(target)) {
-      sendError(ws, 'peer-gone', 'The other side is not connected.');
+
+    if (membership.role === 'host') {
+      const target = entry.guests.get(typeof to === 'string' ? to : '');
+      if (!target || !isOpen(target)) {
+        sendError(ws, 'peer-gone', 'That client is not connected.');
+        return false;
+      }
+      send(target, { t: 'signal', data });
+      return true;
+    }
+
+    if (!isOpen(entry.host)) {
+      sendError(ws, 'peer-gone', 'The station is not connected.');
       return false;
     }
-    send(target, { t: 'signal', data });
+    send(entry.host, { t: 'signal', data, from: membership.id });
     return true;
   }
 
-  /** Remove a socket's membership, notify the peer and clean up the room. */
+  /** Remove a socket's membership, notify the host and clean up the room. */
   leave(ws) {
     const membership = this.clients.get(ws);
     if (!membership) return;
@@ -147,9 +160,9 @@ export class RoomRegistry {
       if (entry.host !== ws) return;
       this.destroyRoom(membership.room, 'host-left');
     } else {
-      if (entry.guest !== ws) return;
-      entry.guest = null;
-      send(entry.host, { t: 'peer-left' });
+      if (!membership.id || entry.guests.get(membership.id) !== ws) return;
+      entry.guests.delete(membership.id);
+      send(entry.host, { t: 'peer-left', id: membership.id });
     }
   }
 
@@ -157,16 +170,16 @@ export class RoomRegistry {
     const entry = this.rooms.get(room);
     if (!entry) return;
     this.rooms.delete(room);
-    if (entry.guest) {
-      this.clients.delete(entry.guest);
-      send(entry.guest, { t: reason });
+    for (const guest of entry.guests.values()) {
+      this.clients.delete(guest);
+      send(guest, { t: reason });
     }
     if (entry.host) this.clients.delete(entry.host);
   }
 
   close() {
     for (const entry of this.rooms.values()) {
-      send(entry.guest, { t: 'host-left' });
+      for (const guest of entry.guests.values()) send(guest, { t: 'host-left' });
     }
     this.rooms.clear();
     this.clients.clear();

@@ -11,3 +11,6 @@ test-results/
 playwright-report/
 blob-report/
 .playwright/
+.npm-cache/
+
+.docker-config/

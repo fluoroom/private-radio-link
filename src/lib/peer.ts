@@ -1,3 +1,5 @@
+import { getOpusBitrateKbps, tuneOpusSdp } from './audio/bitrate';
+
 const FALLBACK_ICE: RTCIceServer[] = [
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
 ];
@@ -98,7 +100,10 @@ export class PeerLink {
     this.pc.addTrack(track, new MediaStream([track]));
 
     const offer = await this.pc.createOffer();
-    await this.pc.setLocalDescription(offer);
+    await this.pc.setLocalDescription({
+      type: offer.type,
+      sdp: tuneOpusSdp(offer.sdp ?? '', getOpusBitrateKbps()),
+    });
     if (!this.pc.localDescription?.sdp) throw new Error('Could not create the WebRTC offer.');
     this.callbacks.onSignal({ kind: 'offer', sdp: this.pc.localDescription.sdp });
   }
@@ -123,7 +128,10 @@ export class PeerLink {
     await this.flushCandidates();
 
     const answer = await this.pc.createAnswer();
-    await this.pc.setLocalDescription(answer);
+    await this.pc.setLocalDescription({
+      type: answer.type,
+      sdp: tuneOpusSdp(answer.sdp ?? '', getOpusBitrateKbps()),
+    });
     if (!this.pc.localDescription?.sdp) throw new Error('Could not create the WebRTC answer.');
     this.callbacks.onSignal({ kind: 'answer', sdp: this.pc.localDescription.sdp });
   }
@@ -164,6 +172,26 @@ export class PeerLink {
 
   attachDataChannel(channel: RTCDataChannel): void {
     this.controlChannel = channel;
+  }
+
+  /** Average inbound jitter-buffer delay for the audio stream, in ms. */
+  async inboundJitterMs(): Promise<number | null> {
+    try {
+      const stats = await this.pc.getStats();
+      let delay = 0;
+      let count = 0;
+      stats.forEach((report) => {
+        const record = report as unknown as Record<string, unknown>;
+        if (record.type !== 'inbound-rtp' || record.kind !== 'audio') return;
+        if (typeof record.jitterBufferDelay === 'number') delay += record.jitterBufferDelay;
+        if (typeof record.jitterBufferEmittedCount === 'number') {
+          count += record.jitterBufferEmittedCount;
+        }
+      });
+      return count > 0 ? (delay / count) * 1000 : null;
+    } catch {
+      return null;
+    }
   }
 
   async connectionPath(): Promise<'direct' | 'relay' | 'unknown'> {

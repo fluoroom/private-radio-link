@@ -101,6 +101,217 @@ describe('SquelchController', () => {
     controller.update(-65, 40);
     expect(controller.snapshot().floorDb).toBeCloseTo(-65, 5);
   });
+
+  it('re-anchors the floor on the configured interval while muted', () => {
+    const controller = new SquelchController(
+      settings({ relearnSeconds: 1, mode: 'manual', manualThresholdDb: -20 }),
+    );
+    let now = 0;
+    for (let i = 0; i < 25; i += 1) {
+      controller.update(-70, now);
+      now += 40;
+    }
+    expect(controller.snapshot().floorDb).toBeCloseTo(-70, 3);
+
+    // Band noise drops 15 dB. The re-anchor uses the slow noise average, not the
+    // instant level, so the first snap only moves a little...
+    const first = controller.update(-55, now);
+    expect(first.snapshot.floorDb).toBeCloseTo(-69.3, 1);
+    expect(first.snapshot.open).toBe(false);
+
+    // ...and then converges over the following intervals.
+    for (let i = 0; i < 60; i += 1) {
+      now += 40;
+      controller.update(-55, now);
+    }
+    expect(controller.snapshot().floorDb).toBeGreaterThan(-56);
+  });
+
+  it('does not re-anchor the floor while the gate is open', () => {
+    const controller = new SquelchController(settings({ relearnSeconds: 1 }));
+    let now = 0;
+    for (let i = 0; i < 20; i += 1) {
+      controller.update(-70, now);
+      now += 40;
+    }
+    controller.update(-40, now);
+    expect(controller.isOpen).toBe(true);
+
+    for (let i = 0; i < 75; i += 1) {
+      now += 40;
+      controller.update(-40, now);
+    }
+    // 3 s of a strong signal must not be absorbed into the noise floor.
+    expect(controller.snapshot().floorDb).toBeLessThan(-65);
+  });
+
+  it('re-anchors once the input has looked like noise for a moment', () => {
+    const controller = new SquelchController(
+      settings({ flatnessRelearn: 0.7, mode: 'manual', manualThresholdDb: -20 }),
+    );
+    let now = 40;
+    for (let i = 0; i < 20; i += 1) {
+      controller.update(-70, now, 0.95);
+      now += 40;
+    }
+    expect(controller.snapshot().floorDb).toBeCloseTo(-70, 2);
+
+    // A 10 dB jump still reads as noise for a moment; the floor must not jump
+    // with it, or a signal would be absorbed before flatness catches up.
+    const first = controller.update(-60, now, 0.95);
+    expect(first.snapshot.floorDb).toBeGreaterThan(-70.5);
+    expect(first.snapshot.floorDb).toBeLessThan(-69.5);
+
+    for (let i = 0; i < 40; i += 1) {
+      now += 40;
+      controller.update(-60, now, 0.95);
+    }
+    expect(controller.snapshot().floorDb).toBeGreaterThan(-61);
+  });
+
+  it('does not snap the floor to a tonal carrier below the threshold', () => {
+    const controller = new SquelchController(
+      settings({ flatnessRelearn: 0.7, mode: 'manual', manualThresholdDb: -20 }),
+    );
+    let now = 40;
+    for (let i = 0; i < 20; i += 1) {
+      controller.update(-70, now, 0.95);
+      now += 40;
+    }
+
+    // -66 dB is above the -70 floor but its flatness says "carrier", not noise.
+    for (let i = 0; i < 50; i += 1) {
+      controller.update(-66, now, 0.2);
+      now += 40;
+    }
+    expect(controller.snapshot().floorDb).toBeGreaterThan(-70);
+    expect(controller.snapshot().floorDb).toBeLessThan(-69.4);
+    expect(controller.isOpen).toBe(false);
+  });
+
+  it('does not swallow a weak signal whose flatness still reads as noise', () => {
+    const controller = new SquelchController(settings({ flatnessRelearn: 0.7 }));
+    let now = 40;
+    for (let i = 0; i < 25; i += 1) {
+      controller.update(-70, now, 0.95);
+      now += 40;
+    }
+
+    // 6 dB above the floor, with flatness lagging for the first five ticks.
+    let opened = false;
+    for (let i = 0; i < 15; i += 1) {
+      const update = controller.update(-64, now, i < 5 ? 0.9 : 0.3);
+      opened = opened || update.snapshot.open;
+      now += 40;
+    }
+    expect(opened).toBe(true);
+  });
+
+  it('closes again when an open gate hears sustained noise', () => {
+    const controller = new SquelchController(settings({ flatnessRelearn: 0.8 }));
+    let now = 0;
+    for (let i = 0; i < 10; i += 1) {
+      controller.update(-70, now, 0.95);
+      now += 40;
+    }
+    controller.update(-40, now, 0.2);
+    expect(controller.isOpen).toBe(true);
+
+    for (let i = 0; i < 40; i += 1) {
+      now += 40;
+      controller.update(-45, now, 0.95);
+    }
+    expect(controller.isOpen).toBe(false);
+  });
+
+  it('opens on a fast level attack before the smoothed level catches up', () => {
+    const controller = new SquelchController(settings());
+    let now = 40;
+    for (let i = 0; i < 20; i += 1) {
+      controller.update(-70, now);
+      now += 40;
+    }
+    // The first strong frame is enough; it must not wait for the average.
+    const update = controller.update(-65, now);
+    expect(update.snapshot.open).toBe(true);
+  });
+
+  it('opens on a tonal onset even when the level stays below the floor', () => {
+    // FM quieting can drop the discriminator below the learned noise floor
+    // while a carrier is present, so flatness is the only usable cue.
+    const controller = new SquelchController(settings({ flatnessRelearn: 0.7 }));
+    let now = 40;
+    for (let i = 0; i < 30; i += 1) {
+      controller.update(-60, now, 0.95);
+      now += 40;
+    }
+    expect(controller.isOpen).toBe(false);
+
+    let opened = false;
+    for (let i = 0; i < 3; i += 1) {
+      const update = controller.update(-70, now, 0.25);
+      opened = opened || update.snapshot.open;
+      now += 40;
+    }
+    expect(opened).toBe(true);
+  });
+
+  it('closes quickly when noise returns while the gate is open', () => {
+    const controller = new SquelchController(settings({ flatnessRelearn: 0.7 }));
+    let now = 40;
+    for (let i = 0; i < 30; i += 1) {
+      controller.update(-60, now, 0.95);
+      now += 40;
+    }
+    controller.update(-40, now, 0.2);
+    expect(controller.isOpen).toBe(true);
+
+    // 300 ms of noise-like input re-anchors the floor, then the hold expires.
+    for (let i = 0; i < 20; i += 1) {
+      now += 40;
+      controller.update(-45, now, 0.95);
+    }
+    expect(controller.isOpen).toBe(false);
+  });
+
+  it('freezes the floor while keyed and for the hold after', () => {
+    const controller = new SquelchController(
+      settings({ mode: 'manual', manualThresholdDb: -20, flatnessRelearn: 0, pttHoldSeconds: 0.25 }),
+    );
+    let now = 0;
+    controller.update(-70, now);
+    controller.setKeyed(true, now);
+
+    // 1 s of quiet input during TX must not move the floor.
+    for (let i = 0; i < 25; i += 1) {
+      now += 40;
+      controller.update(-60, now);
+    }
+    expect(controller.snapshot().floorDb).toBeCloseTo(-70, 2);
+
+    controller.setKeyed(false, now);
+    // Still inside the 250 ms post-PTT hold.
+    for (let i = 0; i < 5; i += 1) {
+      now += 40;
+      controller.update(-60, now);
+    }
+    expect(controller.snapshot().floorDb).toBeCloseTo(-70, 2);
+
+    // Past the hold, tracking resumes.
+    for (let i = 0; i < 10; i += 1) {
+      now += 40;
+      controller.update(-60, now);
+    }
+    expect(controller.snapshot().floorDb).toBeGreaterThan(-70);
+  });
+
+  it('ships the tuned defaults', () => {
+    expect(DEFAULT_SQUELCH.autoThresholdDb).toBe(3);
+    expect(DEFAULT_SQUELCH.relearnSeconds).toBe(0);
+    expect(DEFAULT_SQUELCH.flatnessRelearn).toBe(0.45);
+    expect(DEFAULT_SQUELCH.pttHoldSeconds).toBe(0.25);
+    expect(DEFAULT_SQUELCH.lookaheadMs).toBe(80);
+  });
 });
 
 describe('gate envelope', () => {

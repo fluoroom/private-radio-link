@@ -15,7 +15,7 @@ export declare class RoomRegistry {
   readonly clientCount: number;
   host(ws: FakeSocket, room: string, name?: string): boolean;
   join(ws: FakeSocket, room: string): boolean;
-  signal(ws: FakeSocket, data: unknown): boolean;
+  signal(ws: FakeSocket, data: unknown, to?: string): boolean;
   leave(ws: FakeSocket): void;
   destroyRoom(room: string, reason: string): void;
   close(): void;
