@@ -1816,7 +1816,7 @@ input[type="range"]:disabled {
   border: 1px solid color-mix(in srgb, var(--green) 35%, var(--line));
   border-radius: var(--r-sm);
   color: var(--green);
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-weight: 500;
   letter-spacing: 0.06em;
 }
