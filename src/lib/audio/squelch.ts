@@ -5,6 +5,10 @@ export interface SquelchSettings {
   mode: SquelchMode;
   autoThresholdDb: number;
   manualThresholdDb: number;
+  /** Gate opening ramp in milliseconds. */
+  attackMs: number;
+  /** Gate closing ramp in milliseconds. */
+  releaseMs: number;
 }
 
 export const DEFAULT_SQUELCH: SquelchSettings = {
@@ -12,7 +16,29 @@ export const DEFAULT_SQUELCH: SquelchSettings = {
   mode: 'auto',
   autoThresholdDb: 6,
   manualThresholdDb: -50,
+  attackMs: 3,
+  releaseMs: 25,
 };
+
+/** Gate ramps are clamped to this range so the control stays click-free and quick. */
+export const ATTACK_MS_MIN = 1;
+export const ATTACK_MS_MAX = 50;
+export const RELEASE_MS_MIN = 10;
+export const RELEASE_MS_MAX = 300;
+
+/**
+ * Gate ramp length in seconds for the next transition. The gate follows the
+ * measured signal directly — there is no look-ahead delay line.
+ */
+export function gateRampSeconds(open: boolean, settings: SquelchSettings): number {
+  const fallback = open ? DEFAULT_SQUELCH.attackMs : DEFAULT_SQUELCH.releaseMs;
+  const requested = open ? settings.attackMs : settings.releaseMs;
+  const ms = Number.isFinite(requested) ? requested : fallback;
+  const clamped = open
+    ? Math.min(ATTACK_MS_MAX, Math.max(ATTACK_MS_MIN, ms))
+    : Math.min(RELEASE_MS_MAX, Math.max(RELEASE_MS_MIN, ms));
+  return clamped / 1000;
+}
 
 export interface SquelchSnapshot {
   enabled: boolean;

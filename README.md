@@ -149,6 +149,8 @@ signals. The built-in detector:
   threshold (Auto mode, default +6 dB), with hysteresis and a short hold;
 - can instead use a fixed absolute dBFS threshold (Manual mode);
 - shows live level, learned floor, SNR, threshold, and OPEN/MUTED state;
+- has separate attack and release controls (defaults 3 ms and 25 ms) for the
+  gate ramp, with no look-ahead delay;
 - can be disabled entirely, and the floor can be relearned from the UI.
 
 Auto mode is the right starting point: tune the radio's volume so noise sits around

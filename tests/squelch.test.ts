@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SQUELCH,
   SquelchController,
+  gateRampSeconds,
   spectralFlatness,
   type SquelchSettings,
 } from '../src/lib/audio/squelch';
@@ -99,6 +100,28 @@ describe('SquelchController', () => {
     controller.resetFloor();
     controller.update(-65, 40);
     expect(controller.snapshot().floorDb).toBeCloseTo(-65, 5);
+  });
+});
+
+describe('gate envelope', () => {
+  it('uses short defaults so the gate does not sound smoothed over', () => {
+    const defaults = settings();
+    expect(gateRampSeconds(true, defaults)).toBeCloseTo(0.003, 5);
+    expect(gateRampSeconds(false, defaults)).toBeCloseTo(0.025, 5);
+  });
+
+  it('maps the attack and release controls to seconds', () => {
+    const custom = settings({ attackMs: 10, releaseMs: 80 });
+    expect(gateRampSeconds(true, custom)).toBeCloseTo(0.01, 5);
+    expect(gateRampSeconds(false, custom)).toBeCloseTo(0.08, 5);
+  });
+
+  it('clamps out-of-range and invalid times to click-free bounds', () => {
+    expect(gateRampSeconds(true, settings({ attackMs: 0 }))).toBeCloseTo(0.001, 5);
+    expect(gateRampSeconds(true, settings({ attackMs: 999 }))).toBeCloseTo(0.05, 5);
+    expect(gateRampSeconds(false, settings({ releaseMs: 0 }))).toBeCloseTo(0.01, 5);
+    expect(gateRampSeconds(false, settings({ releaseMs: 999 }))).toBeCloseTo(0.3, 5);
+    expect(gateRampSeconds(true, settings({ attackMs: Number.NaN }))).toBeCloseTo(0.003, 5);
   });
 });
 

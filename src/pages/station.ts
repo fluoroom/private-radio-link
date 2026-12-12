@@ -19,7 +19,15 @@ import {
   listAudioDevices,
   type StationMeter,
 } from '../lib/audio/station-audio';
-import { DEFAULT_SQUELCH, type SquelchMode, type SquelchSettings } from '../lib/audio/squelch';
+import {
+  ATTACK_MS_MAX,
+  ATTACK_MS_MIN,
+  DEFAULT_SQUELCH,
+  RELEASE_MS_MAX,
+  RELEASE_MS_MIN,
+  type SquelchMode,
+  type SquelchSettings,
+} from '../lib/audio/squelch';
 import { SignalClient, signalingUrl, type ServerMessage } from '../lib/signaling';
 import { PeerLink, loadIceServers, type PeerCallbacks, type PeerSignal } from '../lib/peer';
 
@@ -45,6 +53,13 @@ function loadSquelchSettings(): SquelchSettings {
     mode,
     autoThresholdDb: clampSetting(saved.autoThresholdDb, 0, 18, 6),
     manualThresholdDb: clampSetting(saved.manualThresholdDb, -80, -20, -50),
+    attackMs: clampSetting(saved.attackMs, ATTACK_MS_MIN, ATTACK_MS_MAX, DEFAULT_SQUELCH.attackMs),
+    releaseMs: clampSetting(
+      saved.releaseMs,
+      RELEASE_MS_MIN,
+      RELEASE_MS_MAX,
+      DEFAULT_SQUELCH.releaseMs,
+    ),
   };
 }
 
@@ -178,6 +193,10 @@ export function mountStation(root: HTMLElement): () => void {
     threshold: $<HTMLInputElement>('#threshold'),
     thresholdLabel: $<HTMLElement>('#threshold-label'),
     thresholdOut: $<HTMLOutputElement>('#threshold-out'),
+    attack: $<HTMLInputElement>('#gate-attack'),
+    attackOut: $<HTMLOutputElement>('#attack-out'),
+    release: $<HTMLInputElement>('#gate-release'),
+    releaseOut: $<HTMLOutputElement>('#release-out'),
     squelchPill: $<HTMLElement>('#squelch-pill'),
     squelchFill: $<HTMLElement>('#squelch-fill'),
     floorMarker: $<HTMLElement>('#floor-marker'),
@@ -396,6 +415,36 @@ export function mountStation(root: HTMLElement): () => void {
             ]),
           ]),
         ]),
+        el('div', { class: 'squelch-grid timing-grid' }, [
+          el('label', { class: 'field threshold-field' }, [
+            el('span', {}, ['Gate attack']),
+            el('div', { class: 'range-row' }, [
+              el('input', {
+                id: 'gate-attack',
+                type: 'range',
+                min: String(ATTACK_MS_MIN),
+                max: String(ATTACK_MS_MAX),
+                step: '1',
+                value: String(DEFAULT_SQUELCH.attackMs),
+              }),
+              el('output', { id: 'attack-out' }, [`${DEFAULT_SQUELCH.attackMs} ms`]),
+            ]),
+          ]),
+          el('label', { class: 'field threshold-field' }, [
+            el('span', {}, ['Gate release']),
+            el('div', { class: 'range-row' }, [
+              el('input', {
+                id: 'gate-release',
+                type: 'range',
+                min: String(RELEASE_MS_MIN),
+                max: String(RELEASE_MS_MAX),
+                step: '5',
+                value: String(DEFAULT_SQUELCH.releaseMs),
+              }),
+              el('output', { id: 'release-out' }, [`${DEFAULT_SQUELCH.releaseMs} ms`]),
+            ]),
+          ]),
+        ]),
         el('div', { class: 'meter meter-squelch' }, [
           el('div', { id: 'squelch-fill', class: 'meter-fill fill-green' }),
           el('span', { id: 'floor-marker', class: 'meter-marker marker-floor', attrs: { title: 'Learned noise floor' } }),
@@ -408,7 +457,7 @@ export function mountStation(root: HTMLElement): () => void {
           el('button', { id: 'btn-relearn', class: 'text-btn', type: 'button' }, ['Relearn floor']),
         ]),
         el('p', { class: 'hint' }, [
-          'Auto learns the unsquelched discriminator noise while muted, then opens on speech above the threshold. Disable it to pass raw audio.',
+          'Auto learns the unsquelched discriminator noise while muted, then opens on speech above the threshold. Attack and release set the gate ramp — no look-ahead delay. Disable it to pass raw audio.',
         ]),
       ]),
       el('div', { class: 'meter-block tx-meter' }, [
@@ -551,6 +600,13 @@ export function mountStation(root: HTMLElement): () => void {
     ui.squelchMode.disabled = !squelchSettings.enabled;
     ui.thresholdLabel.textContent = isAuto ? 'Open above noise' : 'Open above level';
     ui.thresholdOut.textContent = isAuto ? `+${value} dB` : `${value} dBFS`;
+
+    ui.attack.value = String(squelchSettings.attackMs);
+    ui.attackOut.textContent = `${squelchSettings.attackMs} ms`;
+    ui.attack.disabled = !squelchSettings.enabled;
+    ui.release.value = String(squelchSettings.releaseMs);
+    ui.releaseOut.textContent = `${squelchSettings.releaseMs} ms`;
+    ui.release.disabled = !squelchSettings.enabled;
     updateThresholdMarker();
   }
 
@@ -1367,6 +1423,16 @@ export function mountStation(root: HTMLElement): () => void {
     else squelchSettings.manualThresholdDb = value;
     ui.thresholdOut.textContent =
       squelchSettings.mode === 'auto' ? `+${value} dB` : `${value} dBFS`;
+    handleSquelchChanged();
+  });
+  ui.attack.addEventListener('input', () => {
+    squelchSettings.attackMs = Number(ui.attack.value);
+    ui.attackOut.textContent = `${squelchSettings.attackMs} ms`;
+    handleSquelchChanged();
+  });
+  ui.release.addEventListener('input', () => {
+    squelchSettings.releaseMs = Number(ui.release.value);
+    ui.releaseOut.textContent = `${squelchSettings.releaseMs} ms`;
     handleSquelchChanged();
   });
   ui.relearnButton.addEventListener('click', () => {

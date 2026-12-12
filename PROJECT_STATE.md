@@ -243,7 +243,9 @@ getUserMedia(radio in; EC/NS/AGC OFF)
   very slow up), open when `level > floor + threshold` (default 6 dB), close with
   hysteresis (~2 dB) and ~250 ms hold. This adapts to discriminator noise level.
 - **Manual mode:** absolute dBFS threshold with the same hysteresis/hold.
-- Gate ramps: fast attack (~5 ms) and ~120 ms release, never a hard click.
+- Gate ramps: user-adjustable attack (1–50 ms, default 3 ms) and release
+  (10–300 ms, default 25 ms), click-free but deliberately quick. The detector
+  reacts to live audio only — there is no look-ahead delay line.
 - UI meter shows level, learned floor, SNR, threshold marker; OPEN/MUTED pill;
   "Relearn noise floor" button. A disable toggle passes audio untouched.
 - Pure controller is unit-tested; no dependency on Web Audio in tests.
@@ -394,8 +396,9 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 Run on 2026-12-10 (America/Buenos_Aires):
 
 - `npm run typecheck` — clean.
-- `npm test` — **21 unit tests passing** (squelch math/adaptation/hold/manual,
-  spectral flatness, room validation/lifecycle/signaling/cleanup).
+- `npm test` — **24 unit tests passing** (squelch math/adaptation/hold/manual,
+  gate attack/release envelope, spectral flatness, room validation/lifecycle/
+  signaling/cleanup).
 - `npm run build` — Vite production build, ~116 kB JS / ~47 kB CSS before gzip.
 - `npm run test:e2e` — **5 Playwright tests passing**:
   1. landing + client link-entry screens render;

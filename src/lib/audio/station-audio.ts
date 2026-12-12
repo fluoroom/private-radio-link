@@ -1,6 +1,7 @@
 import {
   NoiseDetector,
   SquelchController,
+  gateRampSeconds,
   type SquelchSettings,
   type SquelchSnapshot,
 } from './squelch';
@@ -244,10 +245,13 @@ export class StationInput {
   private setGate(open: boolean): void {
     if (!this.ctx || !this.gate) return;
     const now = this.ctx.currentTime;
+    const gain = this.gate.gain;
     const target = open ? 1 : 0;
-    const timeConstant = open ? 0.004 : 0.06;
-    this.gate.gain.cancelScheduledValues(now);
-    this.gate.gain.setTargetAtTime(target, now, timeConstant);
+    const ramp = gateRampSeconds(open, this.controller.getSettings());
+
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(target, now + ramp);
   }
 }
 
