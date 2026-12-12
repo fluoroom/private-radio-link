@@ -4,8 +4,8 @@ export type ThemePreference = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
 
 const THEME_COLORS: Record<ResolvedTheme, string> = {
-  dark: '#2b2b2b',
-  light: '#d4d0c8',
+  dark: '#121212',
+  light: '#f4f6f8',
 };
 
 let initialized = false;

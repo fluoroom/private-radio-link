@@ -1,9 +1,9 @@
 # Private Radio Link — Project State
 
-Last updated: 2026-12-12 (UI overhaul, localization, inverse squelch)
+Last updated: 2026-12-12 (Material UI, localization, inverse squelch)
 Repo: https://github.com/fluoroom/private-radio-link
 Status: **v1.1.0 delivered** plus multi-client, discriminator squelch and the
-responsive/localized UI overhaul — tests green.
+Material/localized UI overhaul — tests green.
 
 This file is the working memory for the build. README.md is the user-facing manual.
 Keep both in sync when behavior changes.
@@ -39,10 +39,10 @@ external TURN server when explicitly configured).
 | Access model | **Unguessable link only** (128-bit room token). No PIN, no approval click. |
 | Room lifetime | **New secret room every station start.** |
 | TURN | Optional, env-configured, **off by default**. If used, audio relays through that TURN server, never through this app server. |
-| Theme | **Classic light gray** by default (2000s look), with explicit **Auto (follows OS)** and a charcoal **Dark** classic scheme. Three-state switch on home/station/client; persisted locally. |
+| Theme | **Material light** by default, with explicit **Auto (follows OS)** and a Material **Dark** scheme. Three-state switch on home/station/client; persisted locally. |
 | Language | **Auto-detect Spanish, else English.** All UI copy, statuses, errors and toasts localized. `?lang=es|en` only as an explicit override. |
 | Client filter | **Removed (2026-12-12).** Client keeps Volume + Mic gain only; the station's receiver band-pass is the single voice filter. |
-| UI scale | Classic 2000s desktop look (system fonts, bevels, navy title bars). 14 px base (15 px at 1920 and on phones), 36 px phone controls, fixed-width range readouts, centered 1400 px station window that fits 1920×1080 without scroll. |
+| UI scale | Simple Material layout (self-hosted Roboto, cards, elevation, filled/outlined buttons). 14 px base, 40 px controls, fixed-width range readouts, 1600 px station console that fits 1920×1080 without page/panel scroll. |
 
 ---
 
@@ -117,7 +117,8 @@ tsconfig.json
 index.html
 public/favicon.svg
 public/manifest.webmanifest
-public/theme-init.js       pre-paint theme bootstrap
+public/theme-init.js       pre-paint theme/language bootstrap
+public/fonts/roboto-latin.woff2  self-hosted Material type
 Dockerfile
  docker-compose.yml       port 8091
 .dockerignore
@@ -308,16 +309,16 @@ getUserMedia(mic; AGC off, NS+EC on)
 
 ## 9. UX notes
 
-- Station is a centered 1400 px window with a three-column console at ≥1101 px
+- Station is a 1600 px Material console with a three-column grid at ≥1101 px
   (Session · Radio audio · PTT + Client audio), stacked below. At 1920×1080 neither
-  the page nor any panel scrolls. Advanced squelch lives in a disclosure so the
-  daily controls stay quiet without losing features.
-- Client is full-screen on phones and a centered window at ≥820 px; PTT is a large
-  beveled rectangle with a linear RX level bar, status above, Volume/Mic gain below.
-- Desktop and phone use a 14 px base (15 px at 1920/phone), 12–13 px labels; the old
-  9–11 px labels are gone.
-- Range controls are a header row (label + fixed-width Courier readout) over a
-  full-width track, so the thumb never moves under the finger during a value change.
+  the page nor any panel scrolls. Advanced squelch lives in a disclosure.
+- Home is a 1160 px simple site: app bar, two mode cards, a three-step strip.
+- Client is a full-screen mobile layout / 620 px centred column on desktop. The PTT
+  is a round filled button with a soft primary glow only while ready/transmitting;
+  Volume and Mic gain are in a card below.
+- Desktop and phone use a 14 px base; labels 12–13 px and controls ≥40 px.
+- Range controls are a header row (label + fixed-width readout) over a full-width
+  track, so the thumb never moves under the finger during a value change.
 - Client control screen only appears after a successful tap-to-connect, which also
   satisfies audio/mic gesture requirements.
 - Every disabled PTT explains why ("Radio PTT not ready", "Reconnecting…").
@@ -338,7 +339,7 @@ getUserMedia(mic; AGC off, NS+EC on)
 - WebRTC exposes candidate IP addresses to the peer (normal P2P); optional TURN
   relays media when direct fails but is not configured relay-only. Documented honestly.
 - CSP, `nosniff`, referrer policy, permissions policy; no third-party scripts,
-  fonts, or CDNs. QR is generated locally.
+  remote fonts, or CDNs. Roboto is self-hosted; QR is generated locally.
 - TURN credentials via env are exposed to clients through `/api/rtc` (they must be,
   to connect); use restricted/ephemeral TURN credentials. Documented.
 
@@ -421,7 +422,7 @@ Run on 2026-12-12 (America/Buenos_Aires):
   inverse, gate attack/release envelope, spectral flatness, Opus bitrate, room
   validation/lifecycle/signaling/cleanup, Spanish translation coverage and
   placeholder integrity).
-- `npm run build` — Vite production build, ~296 kB JS / ~30 kB CSS before gzip.
+- `npm run build` — Vite production build, ~296 kB JS / ~29 kB CSS before gzip.
 - `npm run test:e2e` — **9 Playwright tests passing**:
   1. Spanish browser gets `lang="es"` and Spanish home/station/client copy;
   2. no horizontal scroll on home/station/client at 360/390/768/1440;
@@ -517,22 +518,19 @@ Run on 2026-12-12 (America/Buenos_Aires):
   keeps the key up until the inbound stream has been silent for 12 ticks (~0.5 s),
   so the delayed tail is transmitted in full. Fixes both the early unkey and the
   clipped tail on high-jitter links. Covered by the existing PTT e2e tests.
-- Classic 2000s UI reset (2026-12-12, latest): system Tahoma/Verdana only (webfonts
-  and `public/fonts` removed), gray `#d4d0c8` faces, navy gradient title bars,
-  two-tone bevel borders, square corners, blue underlined links, sunken fields and
-  green progress-bar meters. No rounded cards, pills, glass, large shadows or modern
-  display type. Light and dark use the same classic vocabulary (dark is a charcoal
-  Windows-scheme variant).
-- Viewport fit: the station is a centered **1400 px** window; at 1920×1080 the page
-  and every panel have zero overflow (Playwright asserts `scrollHeight` and panel
-  scroll). The window is three columns at ≥1101 px and stacked below. Home is a
-  centered 1100 px window; client is a centered window on desktop and full-screen on
-  phones. The console is 520–600 px tall, so an entire 1080p screen no longer
-  scrolls to see the session, squelch and PTT controls.
-- Readability: 14 px base (15 px at 1920, 15 px on phones), 12–13 px labels, 27–30 px
-  desktop buttons and 36 px phone buttons; the PTT is a large beveled rectangle with
-  a linear RX level bar. Range controls keep the fixed-width readout over a
-  full-width track, fixing the resize/feedback loop reported earlier.
+- Simple Material UI (2026-12-12, latest): self-hosted Roboto, `#f4f6f8` page,
+  white cards with `--shadow-1/2` elevation, 12 px card / 8 px control radii,
+  filled/outlined/text buttons, Material switches and sliders, blue `#1565c0`
+  primary, 999 px chips and status pills. No ambient glows: the only glow is the
+  client PTT while ready/transmitting, as allowed.
+- Viewport fit: the station is a 1600 px console; at 1920×1080 the page and every
+  panel have zero overflow (Playwright asserts `scrollHeight` and panel scroll). It
+  is three columns at ≥1101 px and stacked below. Home is 1160 px; client is 620 px
+  on desktop and full-screen on phones. Everything needed is visible without
+  scrolling on 1080p.
+- Typography/controls: 14 px Roboto base, 20 px card titles, 12–13 px labels, 40 px
+  desktop buttons, 22–24 px uppercase PTT. Range controls keep the fixed-width
+  readout over a full-width track, fixing the resize/feedback loop reported earlier.
 - Localization: `src/lib/i18n.ts` + `src/lib/i18n-es.ts`. Language is detected from
   `navigator.languages` (Spanish if any starts with `es`, otherwise English);
   `?lang=es|en` overrides for a link. `<html lang>`, titles and descriptions are

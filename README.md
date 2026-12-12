@@ -8,7 +8,7 @@ EchoLink, but one station, one link, a small room, no accounts, and no audio tou
   and feeds the client's voice into the radio's TX input.
 - **Client mode** is a tidy mobile-first screen with a big push-to-talk button,
   volume and mic gain. Open it from a QR code.
-- **Theme:** classic light gray by default, with explicit **Auto / Dark / Light**
+- **Theme:** Material light by default, with explicit **Auto / Dark / Light**
   choices on every screen.
 - **Language:** Spanish when the browser prefers Spanish, English otherwise
   (`?lang=es` / `?lang=en` forces one). Every screen, status, error and toast is localized.
@@ -143,16 +143,20 @@ OS/browser and updates live when the system theme changes.
 
 ### Language and layout
 
-The interface uses a deliberately classic 2000s desktop style: system Tahoma/Verdana
-type, gray beveled controls, navy title bars, square corners and no webfonts or CDNs.
-The station is a centered console window that fits **1920 × 1080 without page or panel
+The interface is a simple Material-style site: self-hosted Roboto, white cards with
+light elevation, filled/outlined buttons, Material switches and sliders, one blue
+primary colour. There are no ambient glows; the only one is the client PTT while it
+is ready/transmitting.
+
+The station is a 1600 px console that fits **1920 × 1080 without page or panel
 scrolling** (verified in Playwright); it is three columns at ≥1101 px (session · radio
-audio · PTT/transmit path) and a single column on tablets and phones. The client is a
-centered window on desktop and a full-screen layout on phones.
+audio · PTT/transmit path) and a single column on tablets and phones. Home is a
+1160 px page; the client is a 620 px centred column on desktop and full-screen on a
+phone.
 
 Controls use a fixed-width value readout above a full-width slider, so changing
 `3 ms` to `25 ms` (or `75` to `100`) never resizes the track under your finger. Touch
-targets are at least 36 px on phones, and nothing relies on hover.
+targets are at least 40 px on phones, and nothing relies on hover.
 
 Spanish is selected automatically when `navigator.languages` starts with `es`;
 everything else gets English. Use `?lang=es` or `?lang=en` to force a language, for
@@ -352,7 +356,7 @@ reverse proxy) handle HTTPS.
 ## Security and privacy
 
 - Links use 128-bit random room tokens. The station creates a new room each session.
-- No accounts, database, analytics, third-party fonts, or CDN scripts. The QR is
+- No accounts, database, analytics, remote fonts, or CDN scripts. Roboto is self-hosted and the QR is
   generated locally in the browser.
 - Your server relays signaling only. It does not terminate, record, or inspect audio.
 - WebRTC is direct by default and ICE candidate exchange can reveal peer IP
