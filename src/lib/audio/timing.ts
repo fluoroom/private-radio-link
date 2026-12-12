@@ -24,3 +24,20 @@ export function pttPreRollSeconds(ms: number): number {
   const clamped = Math.min(PTT_PRE_ROLL_MAX_MS, Math.max(0, Number.isFinite(ms) ? ms : 0));
   return clamped / 1000;
 }
+
+export interface LookaheadSettings {
+  enabled: boolean;
+  lookaheadMs: number;
+  pttLookaheadMs: number;
+}
+
+/**
+ * Effective RX look-ahead for the station state. Receiving uses `lookaheadMs`;
+ * while PTT is held the separate `pttLookaheadMs` applies. Squelch off means no
+ * delay at all.
+ */
+export function effectiveLookaheadMs(settings: LookaheadSettings, keyed: boolean): number {
+  if (!settings.enabled) return 0;
+  const requested = keyed ? settings.pttLookaheadMs : settings.lookaheadMs;
+  return Number.isFinite(requested) ? Math.min(500, Math.max(0, requested)) : 0;
+}

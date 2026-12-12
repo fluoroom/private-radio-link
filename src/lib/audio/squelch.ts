@@ -39,6 +39,12 @@ export interface SquelchSettings {
    * trade-off. `0` disables the look-ahead (snappiest, can clip the first syllable).
    */
   lookaheadMs: number;
+  /**
+   * Look-ahead used while the station is keyed (PTT held). Kept separate from
+   * the receiving value so the monitor path can be tuned without changing the
+   * ordinary RX latency.
+   */
+  pttLookaheadMs: number;
 }
 
 /** Selectable squelch look-ahead values, in milliseconds. */
@@ -63,6 +69,7 @@ export const DEFAULT_SQUELCH: SquelchSettings = {
   flatnessRelearn: 0.45,
   pttHoldSeconds: 0.25,
   lookaheadMs: 80,
+  pttLookaheadMs: 80,
 };
 
 /** Gate ramps are clamped to this range so the control stays click-free and quick. */

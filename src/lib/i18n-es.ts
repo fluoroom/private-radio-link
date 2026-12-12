@@ -285,6 +285,9 @@ export const ES: Record<string, string> = {
   'Manual — fixed level': 'Manual — nivel fijo',
   'Inverse — below level': 'Inversa — bajo el nivel',
   'Detection and timing': 'Detección y tiempos',
+  'Detection and timing…': 'Detección y tiempos…',
+  'SQUELCH': 'SQUELCH',
+  'Close timing settings': 'Cerrar ajustes de tiempos',
   'Relearn floor': 'Reaprender piso',
   'Off — drift only': 'Apagado — solo deriva',
   'Every 0.25 s': 'Cada 0,25 s',
@@ -298,8 +301,13 @@ export const ES: Record<string, string> = {
   'Hold floor after PTT': 'Retener piso tras PTT',
   'Hold noise floor after PTT': 'Retener el piso de ruido tras PTT',
   'Off': 'Apagado',
-  'RX squelch look-ahead': 'Look-ahead del squelch RX',
+  'RX look-ahead': 'Look-ahead RX',
   'RX squelch look-ahead in milliseconds': 'Look-ahead del squelch RX en milisegundos',
+  'Look-ahead while keyed': 'Look-ahead con PTT activo',
+  'RX look-ahead applies while receiving; the keyed look-ahead applies while the station holds PTT.':
+    'El look-ahead RX se usa al recibir; el look-ahead con PTT activo se usa mientras la estación mantiene PTT.',
+  'Squelch look-ahead while the station is keyed, in milliseconds':
+    'Look-ahead del squelch mientras la estación transmite, en milisegundos',
   'PTT pre-roll': 'Pre-roll de PTT',
   'PTT pre-roll in milliseconds': 'Pre-roll de PTT en milisegundos',
   'Buffers client audio before the radio key. Separate from the RX squelch look-ahead.':

@@ -8,7 +8,12 @@ import {
 import { t } from '../i18n';
 import { RemoteAudioPrimer } from './remote-audio';
 import { VOICE_SAMPLE_RATE, createVoiceAudioContext } from './context';
-import { DEFAULT_PTT_PRE_ROLL_MS, PTT_PRE_ROLL_MAX_MS, pttPreRollSeconds } from './timing';
+import {
+  DEFAULT_PTT_PRE_ROLL_MS,
+  PTT_PRE_ROLL_MAX_MS,
+  effectiveLookaheadMs,
+  pttPreRollSeconds,
+} from './timing';
 
 export interface StationMeter extends SquelchSnapshot {
   flatness: number;
@@ -111,6 +116,7 @@ export class StationInput {
   private controller: SquelchController;
   private callbacks: StationInputCallbacks;
   private timer: number | null = null;
+  private keyed = false;
   private outboundTrack: MediaStreamTrack | null = null;
   private lastMeterAt = 0;
   private lastOpen: boolean | null = null;
@@ -235,9 +241,7 @@ export class StationInput {
 
   updateSquelch(settings: SquelchSettings): void {
     this.controller.setSettings(settings);
-    this.setLookahead(
-      settings.enabled ? (settings.lookaheadMs ?? DEFAULT_LOOKAHEAD_MS) / 1000 : 0,
-    );
+    this.applyLookahead();
     if (settings.enabled) {
       this.setGate(this.controller.isOpen);
     } else {
@@ -250,7 +254,9 @@ export class StationInput {
    * transmitting and for the configured hold after it unkeys.
    */
   setKeyed(on: boolean): void {
+    this.keyed = on;
     this.controller.setKeyed(on, performance.now());
+    this.applyLookahead();
   }
 
   /**
@@ -334,6 +340,16 @@ export class StationInput {
     this.controller.resetFloor();
   }
 
+  /**
+   * Pick the look-ahead for the current station state: the keyed value while
+   * PTT is held, the receiving value otherwise.
+   */
+  private applyLookahead(): void {
+    if (!this.ctx) return;
+    const settings = this.controller.getSettings();
+    this.setLookahead(effectiveLookaheadMs(settings, this.keyed) / 1000);
+  }
+
   /** Look-ahead in seconds; 0 bypasses the delay (and the added latency). */
   private setLookahead(seconds: number): void {
     if (!this.lookahead || !this.ctx) return;
@@ -383,6 +399,7 @@ export class StationInput {
     this.monitorGain = null;
     this.destination = null;
     this.outboundTrack = null;
+    this.keyed = false;
     this.lastOpen = null;
   }
 

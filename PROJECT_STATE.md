@@ -42,7 +42,7 @@ external TURN server when explicitly configured).
 | Theme | **Material light** by default, with explicit **Auto (follows OS)** and a Material **Dark** scheme. Three-state switch on home/station/client; persisted locally. |
 | Language | **Auto-detect Spanish, else English.** All UI copy, statuses, errors and toasts localized. `?lang=es|en` only as an explicit override. |
 | Client filter | **Removed (2026-12-12).** Client keeps Volume + Mic gain only; the station's receiver band-pass is the single voice filter. |
-| Timing | **RX squelch look-ahead** (default 80 ms) and **PTT/TX pre-roll** (default 120 ms) are independent settings, persisted separately (`station.squelch.lookaheadMs`, `station.pttPreRollMs`). |
+| Timing | Three independent values: **RX look-ahead** (receiving, 80 ms), **look-ahead while keyed** (PTT held, 80 ms) and **PTT/TX pre-roll** (120 ms). Persisted as `station.squelch.lookaheadMs`, `station.squelch.pttLookaheadMs` and `station.pttPreRollMs`. |
 | UI scale | Simple Material layout (self-hosted Roboto, cards, elevation, filled/outlined buttons). 14 px base, 40 px controls, fixed-width range readouts, 1600 px station console that fits 1920×1080 without page/panel scroll. |
 
 ---
@@ -419,8 +419,9 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 Run on 2026-12-12 (America/Buenos_Aires):
 
 - `npm run typecheck` — clean.
-- `npm test` — **52 unit tests passing** (squelch math/adaptation/hold/manual/
-  inverse, gate attack/release envelope, PTT pre-roll snapping/clamping, spectral
+- `npm test` — **53 unit tests passing** (squelch math/adaptation/hold/manual/
+  inverse, gate attack/release envelope, RX/keyed look-ahead selection, PTT pre-roll
+  snapping/clamping, spectral
   flatness, Opus bitrate, room validation/lifecycle/signaling/cleanup, Spanish
   translation coverage and placeholder integrity).
 - `npm run build` — Vite production build, ~296 kB JS / ~29 kB CSS before gzip.
@@ -428,7 +429,7 @@ Run on 2026-12-12 (America/Buenos_Aires):
   1. Spanish browser gets `lang="es"` and Spanish home/station/client copy;
   2. no horizontal scroll on home/station/client at 360/390/768/1440;
   3. station at 1920×1080 has no page or panel scroll after audio/serial start;
-  4. RX look-ahead and PTT pre-roll are independent and persist across reload;
+  4. RX, keyed and PTT pre-roll timing are independent and persist across reload;
   5. landing + client link-entry screens render;
   6. station starts audio and QR, fake serial connects, client joins over WebRTC,
      PTT keys both RTS+DTR, audio levels move in both directions, release unkeys,
@@ -520,8 +521,10 @@ Run on 2026-12-12 (America/Buenos_Aires):
   the key gate) and `vadTick` (40 ms) keeps the key up until the inbound stream has
   been silent for 12 ticks (~0.5 s), so the delayed tail is transmitted in full.
   Fixes both the early unkey and the clipped tail on high-jitter links. The pre-roll
-  is independent of the RX squelch look-ahead and both persist separately
-  (`station.pttPreRollMs` vs `station.squelch.lookaheadMs`); covered by e2e.
+  is independent of the RX and keyed look-aheads; all three persist separately
+  (`station.pttPreRollMs`, `station.squelch.lookaheadMs`,
+  `station.squelch.pttLookaheadMs`) and are covered by e2e. The Detection and timing
+  controls open in a Material dialog so the station still fits 1080p without scroll.
 - Simple Material UI (2026-12-12, latest): self-hosted Roboto, `#f4f6f8` page,
   white cards with `--shadow-1/2` elevation, 12 px card / 8 px control radii,
   filled/outlined/text buttons, Material switches and sliders, blue `#1565c0`

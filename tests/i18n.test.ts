@@ -73,6 +73,7 @@ describe('Spanish localization', () => {
       'STATION',
       'PRIVATE RADIO LINK',
       'QR link',
+      'SQUELCH',
       'Error',
     ]);
     const untranslated = Object.entries(SPANISH_STRINGS)

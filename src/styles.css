@@ -764,6 +764,10 @@ input:disabled {
   margin-top: 12px;
 }
 
+.range-grid.timing-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .range-field {
   display: grid;
   gap: 4px;
@@ -1460,25 +1464,16 @@ input[type="range"]:disabled {
   margin-top: 12px;
 }
 
-.advanced-block {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+.timing-open {
+  margin-top: 10px;
 }
 
-.advanced-block summary {
-  color: var(--text-dim);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
+.timing-dialog {
+  width: min(100% - 32px, 600px);
 }
 
-.advanced-block[open] summary {
-  margin-bottom: 8px;
-}
-
-.advanced-block .hint {
-  margin-top: 12px;
+.timing-dialog .timing-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .tx-controls {
@@ -2203,6 +2198,7 @@ input[type="range"]:disabled {
   .radio-panel .field-stack.radio-devices,
   .squelch-grid,
   .range-grid,
+  .range-grid.timing-grid,
   .tx-controls {
     grid-template-columns: minmax(0, 1fr);
   }

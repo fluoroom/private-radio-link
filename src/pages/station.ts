@@ -145,6 +145,9 @@ function loadSquelchSettings(tuned: boolean): SquelchSettings {
     lookaheadMs: snapLookahead(
       clampSetting(fallback('lookaheadMs'), 0, 120, DEFAULT_SQUELCH.lookaheadMs),
     ),
+    pttLookaheadMs: snapLookahead(
+      clampSetting(fallback('pttLookaheadMs'), 0, 120, DEFAULT_SQUELCH.pttLookaheadMs),
+    ),
   };
 }
 
@@ -362,6 +365,10 @@ export function mountStation(root: HTMLElement): () => void {
     flatnessOut: $<HTMLOutputElement>('#flatness-out'),
     pttHold: $<HTMLSelectElement>('#ptt-hold'),
     lookahead: $<HTMLSelectElement>('#lookahead'),
+    pttLookahead: $<HTMLSelectElement>('#ptt-lookahead'),
+    timingOpen: $<HTMLButtonElement>('#btn-timing'),
+    timingDialog: $<HTMLDialogElement>('#timing-dialog'),
+    timingClose: $<HTMLButtonElement>('#timing-close'),
     pttPreRoll: $<HTMLSelectElement>('#ptt-preroll'),
     txFill: $<HTMLElement>('#tx-fill'),
     txDb: $<HTMLElement>('#tx-db'),
@@ -679,51 +686,102 @@ export function mountStation(root: HTMLElement): () => void {
           ]),
           threshold.field,
         ]),
-        el('details', { class: 'advanced-block' }, [
-          el('summary', {}, [t('Detection and timing')]),
-          el('div', { id: 'squelch-relearn-grid', class: 'range-grid' }, [
-            el('label', { class: 'field' }, [
-              el('span', {}, [t('Relearn floor')]),
-              el('select', { id: 'relearn-seconds' }, [
-                el('option', { value: '0' }, [t('Off — drift only')]),
-                el('option', { value: '0.25' }, [t('Every 0.25 s')]),
-                el('option', { value: '0.5' }, [t('Every 0.5 s')]),
-                el('option', { value: '1' }, [t('Every 1 s')]),
-                el('option', { value: '2' }, [t('Every 2 s')]),
-                el('option', { value: '5' }, [t('Every 5 s')]),
-                el('option', { value: '10' }, [t('Every 10 s')]),
-                el('option', { value: '30' }, [t('Every 30 s')]),
-                el('option', { value: '60' }, [t('Every 60 s')]),
+        el('button', {
+          id: 'btn-timing',
+          class: 'text-btn timing-open',
+          type: 'button',
+        }, [t('Detection and timing…')]),
+        el('dialog', { id: 'timing-dialog', class: 'settings-dialog timing-dialog' }, [
+          el('div', { class: 'dialog-head' }, [
+            el('div', {}, [
+              el('p', { class: 'panel-kicker', text: t('SQUELCH') }),
+              el('h2', {}, [t('Detection and timing')]),
+            ]),
+            el('button', {
+              id: 'timing-close',
+              class: 'icon-btn',
+              type: 'button',
+              attrs: { 'aria-label': t('Close timing settings') },
+            }, [icon('x')]),
+          ]),
+          el('div', { class: 'dialog-body' }, [
+            el('div', { id: 'squelch-relearn-grid', class: 'range-grid' }, [
+              el('label', { class: 'field' }, [
+                el('span', {}, [t('Relearn floor')]),
+                el('select', { id: 'relearn-seconds' }, [
+                  el('option', { value: '0' }, [t('Off — drift only')]),
+                  el('option', { value: '0.25' }, [t('Every 0.25 s')]),
+                  el('option', { value: '0.5' }, [t('Every 0.5 s')]),
+                  el('option', { value: '1' }, [t('Every 1 s')]),
+                  el('option', { value: '2' }, [t('Every 2 s')]),
+                  el('option', { value: '5' }, [t('Every 5 s')]),
+                  el('option', { value: '10' }, [t('Every 10 s')]),
+                  el('option', { value: '30' }, [t('Every 30 s')]),
+                  el('option', { value: '60' }, [t('Every 60 s')]),
+                ]),
+              ]),
+              flatness.field,
+            ]),
+            el('div', { class: 'range-grid timing-grid' }, [
+              el('div', { id: 'ptt-hold-row', class: 'field' }, [
+                el('span', {}, [t('Hold floor after PTT')]),
+                el(
+                  'select',
+                  { id: 'ptt-hold', attrs: { 'aria-label': t('Hold noise floor after PTT') } },
+                  PTT_HOLD_OPTIONS.map((seconds) =>
+                    el('option', { value: String(seconds) }, [
+                      seconds === 0 ? t('Off') : `${seconds} s`,
+                    ]),
+                  ),
+                ),
+              ]),
+              el('div', { class: 'field' }, [
+                el('span', {}, [t('RX look-ahead')]),
+                el(
+                  'select',
+                  {
+                    id: 'lookahead',
+                    attrs: { 'aria-label': t('RX squelch look-ahead in milliseconds') },
+                  },
+                  LOOKAHEAD_OPTIONS_MS.map((ms) =>
+                    el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
+                  ),
+                ),
+              ]),
+              el('div', { class: 'field' }, [
+                el('span', {}, [t('Look-ahead while keyed')]),
+                el(
+                  'select',
+                  {
+                    id: 'ptt-lookahead',
+                    attrs: {
+                      'aria-label': t(
+                        'Squelch look-ahead while the station is keyed, in milliseconds',
+                      ),
+                    },
+                  },
+                  LOOKAHEAD_OPTIONS_MS.map((ms) =>
+                    el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
+                  ),
+                ),
               ]),
             ]),
-            flatness.field,
-          ]),
-          el('div', { class: 'range-grid' }, [
-            el('div', { id: 'ptt-hold-row', class: 'field' }, [
-              el('span', {}, [t('Hold floor after PTT')]),
-              el(
-                'select',
-                { id: 'ptt-hold', attrs: { 'aria-label': t('Hold noise floor after PTT') } },
-                PTT_HOLD_OPTIONS.map((seconds) =>
-                  el('option', { value: String(seconds) }, [
-                    seconds === 0 ? t('Off') : `${seconds} s`,
-                  ]),
-                ),
+            el('div', { class: 'range-grid' }, [attack.field, release.field]),
+            el('p', { class: 'hint' }, [
+              t(
+                'RX look-ahead applies while receiving; the keyed look-ahead applies while the station holds PTT.',
               ),
             ]),
-            el('div', { class: 'field' }, [
-              el('span', {}, [t('RX squelch look-ahead')]),
-              el(
-                'select',
-                { id: 'lookahead', attrs: { 'aria-label': t('RX squelch look-ahead in milliseconds') } },
-                LOOKAHEAD_OPTIONS_MS.map((ms) =>
-                  el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
-                ),
-              ),
-            ]),
+            el('p', { id: 'squelch-hint', class: 'hint' }, [autoSquelchHint()]),
+
           ]),
-          el('div', { class: 'range-grid' }, [attack.field, release.field]),
-          el('p', { id: 'squelch-hint', class: 'hint' }, [autoSquelchHint()]),
+          el('div', { class: 'dialog-actions' }, [
+            el('button', {
+              class: 'btn btn-ghost btn-sm',
+              type: 'button',
+              attrs: { 'data-close-timing': 'true' },
+            }, [t('Done')]),
+          ]),
         ]),
         el('div', { class: 'meter meter-squelch' }, [
           el('div', { id: 'squelch-fill', class: 'meter-fill fill-green' }),
@@ -982,6 +1040,8 @@ export function mountStation(root: HTMLElement): () => void {
     ui.relearnButton.disabled = relearnDisabled;
     ui.lookahead.value = String(squelchSettings.lookaheadMs);
     ui.lookahead.disabled = disabled;
+    ui.pttLookahead.value = String(squelchSettings.pttLookaheadMs);
+    ui.pttLookahead.disabled = disabled;
   }
 
   function applyInputFilterControls(): void {
@@ -1969,6 +2029,14 @@ export function mountStation(root: HTMLElement): () => void {
 
   ui.startButton.addEventListener('click', () => void startSession());
   ui.endButton.addEventListener('click', () => void endSession());
+  ui.timingOpen.addEventListener('click', () => ui.timingDialog.showModal());
+  ui.timingClose.addEventListener('click', () => ui.timingDialog.close());
+  ui.timingDialog.addEventListener('click', (event) => {
+    if (event.target === ui.timingDialog) ui.timingDialog.close();
+  });
+  for (const closer of ui.timingDialog.querySelectorAll<HTMLButtonElement>('[data-close-timing]')) {
+    closer.addEventListener('click', () => ui.timingDialog.close());
+  }
   ui.copyButton.addEventListener('click', () => {
     const text = ui.clientUrl.textContent?.trim();
     if (text) void copyText(text);
@@ -2065,6 +2133,11 @@ export function mountStation(root: HTMLElement): () => void {
   });
   ui.lookahead.addEventListener('change', () => {
     squelchSettings.lookaheadMs = Number(ui.lookahead.value) || 0;
+    applyRelearnControls();
+    handleSquelchChanged();
+  });
+  ui.pttLookahead.addEventListener('change', () => {
+    squelchSettings.pttLookaheadMs = Number(ui.pttLookahead.value) || 0;
     applyRelearnControls();
     handleSquelchChanged();
   });

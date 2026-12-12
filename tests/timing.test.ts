@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PTT_PRE_ROLL_MS,
   PTT_PRE_ROLL_OPTIONS_MS,
+  effectiveLookaheadMs,
   pttPreRollSeconds,
   snapPttPreRollMs,
 } from '../src/lib/audio/timing';
@@ -19,6 +20,14 @@ describe('PTT pre-roll timing', () => {
     expect(snapPttPreRollMs(150)).toBe(160);
     expect(snapPttPreRollMs(-5)).toBe(0);
     expect(snapPttPreRollMs(999)).toBe(200);
+  });
+
+  it('selects a separate RX look-ahead for receiving and keyed states', () => {
+    const settings = { enabled: true, lookaheadMs: 40, pttLookaheadMs: 120 };
+    expect(effectiveLookaheadMs(settings, false)).toBe(40);
+    expect(effectiveLookaheadMs(settings, true)).toBe(120);
+    expect(effectiveLookaheadMs({ ...settings, enabled: false }, true)).toBe(0);
+    expect(effectiveLookaheadMs({ ...settings, pttLookaheadMs: Number.NaN }, true)).toBe(0);
   });
 
   it('converts to seconds and clamps programmatic values', () => {
