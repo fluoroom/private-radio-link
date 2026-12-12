@@ -1,8 +1,9 @@
 # Private Radio Link — Project State
 
-Last updated: 2026-12-10 (overnight build; user asleep)
+Last updated: 2026-12-12 (multi-client + discriminator squelch work)
 Repo: https://github.com/fluoroom/private-radio-link
-Status: **v1.1.0 delivered** — Auto/Dark/Light theming and Docker packaging on port 8091; tests green, committed and pushed to `origin/main` (`1ae679e`).
+Status: **v1.1.0 delivered** plus the multi-client and discriminator-squelch work —
+tests green, committed and pushed to `origin/main`.
 
 This file is the working memory for the build. README.md is the user-facing manual.
 Keep both in sync when behavior changes.
@@ -243,6 +244,12 @@ getUserMedia(radio in; EC/NS/AGC OFF)
   very slow up), open when `level > floor + threshold` (default 6 dB), close with
   hysteresis (~2 dB) and ~250 ms hold. This adapts to discriminator noise level.
 - **Manual mode:** absolute dBFS threshold with the same hysteresis/hold.
+- **Inverse mode:** absolute dBFS threshold where the gate opens while the input is
+  **below** it. For discriminators that are loudest with no carrier and go quiet on a
+  signal: the user's radio idles at about **-7 dBFS** and received signals stay at or
+  below **-12 dBFS**, so the default threshold is **-10 dBFS**. Level only — no floor
+  learning, flatness or hold — with 2 dB closing hysteresis, so it reacts on the next
+  20 ms tick. Floor/relearn controls are hidden in this mode.
 - Gate ramps: user-adjustable attack (1–50 ms, default 3 ms) and release
   (10–300 ms, default 25 ms), click-free but deliberately quick. They shape the
   gate after the detector decision; the optional look-ahead delay line is separate.
@@ -393,21 +400,23 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 
 ## 14. Build result / verification log
 
-Run on 2026-12-10 (America/Buenos_Aires):
+Run on 2026-12-12 (America/Buenos_Aires):
 
 - `npm run typecheck` — clean.
-- `npm test` — **24 unit tests passing** (squelch math/adaptation/hold/manual,
-  gate attack/release envelope, spectral flatness, room validation/lifecycle/
-  signaling/cleanup).
-- `npm run build` — Vite production build, ~116 kB JS / ~47 kB CSS before gzip.
-- `npm run test:e2e` — **5 Playwright tests passing**:
+- `npm test` — **45 unit tests passing** (squelch math/adaptation/hold/manual/
+  inverse, gate attack/release envelope, spectral flatness, Opus bitrate, room
+  validation/lifecycle/signaling/cleanup).
+- `npm run build` — Vite production build, ~268 kB JS / ~48 kB CSS before gzip.
+- `npm run test:e2e` — **6 Playwright tests passing**:
   1. landing + client link-entry screens render;
   2. station starts audio and QR, fake serial connects, client joins over WebRTC,
      PTT keys both RTS+DTR, audio levels move in both directions, release unkeys,
-     filter/NR/settings work, end session closes serial and disables client PTT;
+     filter/NR/settings work, inverse squelch swaps the threshold/floor UI,
+     end session closes serial and disables client PTT;
   3. client PTT stays disabled/“PTT offline” until station serial is connected;
   4. expired room link produces a friendly offline error;
-  5. Auto/Dark/Light theme switch, persistence, and live OS changes.
+  5. Auto/Dark/Light theme switch, persistence, and live OS changes;
+  6. two clients share the room, hear each other, and key one at a time.
 - Docker image (`node:22-alpine`, multi-stage) built, run as non-root on **8091**,
   health status reached `healthy`, `/healthz`, `/api/rtc`, SPA, hashed assets,
   `theme-init.js`, and browser theme switching all verified with zero console errors.
@@ -439,6 +448,14 @@ Run on 2026-12-10 (America/Buenos_Aires):
   gate is open on sustained noise, the floor and the slow tracker are both re-anchored
   so it closes and stays closed. Defaults are tuned: auto threshold **+3 dB**.
   Unit-tested, including the onset, tonal-onset and noise-tail cases.
+- Inverse squelch: a third mode opens while the level is **below** an absolute
+  threshold. Direct-discriminator outputs can be loudest with no carrier, so the
+  usual polarity is wrong for them; level sampling is also faster than flatness and
+  the floor state machine. Default **-10 dBFS**, range -60..0, 2 dB hysteresis, no
+  hold and no floor learning. UI: "Inverse — receive below level"; the threshold
+  slider becomes "Receive below level", and the relearn/PTT-hold/floor controls are
+  hidden. Unit-tested for open/close polarity, hysteresis, instant reaction and
+  clean mode switching.
 - PTT floor hold: `SquelchController.setKeyed()` pauses floor tracking while the
   station is keyed and for `pttHoldSeconds` after unkey (options 0/0.1/0.25/0.5/1 s,
   default 0.25 s), wired from `syncKeying()` so TX desense/leakage is never learned.

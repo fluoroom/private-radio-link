@@ -27,6 +27,8 @@ import {
   ATTACK_MS_MAX,
   ATTACK_MS_MIN,
   DEFAULT_SQUELCH,
+  INVERSE_THRESHOLD_MAX,
+  INVERSE_THRESHOLD_MIN,
   LOOKAHEAD_OPTIONS_MS,
   PTT_HOLD_OPTIONS,
   RELEASE_MS_MAX,
@@ -44,6 +46,12 @@ import { PeerLink, loadIceServers, type PeerCallbacks, type PeerSignal } from '.
 
 const MAX_TX_MS = 180_000;
 const STATUS_THROTTLE_MS = 120;
+
+const AUTO_SQUELCH_HINT =
+  'Auto learns the unsquelched discriminator noise while muted and opens on speech above the threshold, on a level attack, or as soon as flatness collapses to a signal. The gate can run ahead of the audio (look-ahead, 80 ms by default) so the first syllable is not clipped. Floor learning pauses while the radio is keyed and for the hold after. Relearn re-anchors the floor to a slow noise average, every N seconds, only while flatness says the input is noise. Attack and release set the gate ramp. Disable squelch to pass raw audio.';
+
+const INVERSE_SQUELCH_HINT =
+  'Inverse opens the gate while the input is BELOW the threshold — for discriminators whose noise is loudest with no carrier and quiet on a received signal. It is level-only: no floor learning, flatness or hold, so it follows a signal immediately. Set the threshold between the idle noise level and the quietest received signal. Attack and release set the gate ramp.';
 
 /** Keying follows the client's audio stream, not the button press. */
 const VAD_INTERVAL_MS = 40;
@@ -85,7 +93,8 @@ function consumeTunedDefaults(): boolean {
 
 function loadSquelchSettings(tuned: boolean): SquelchSettings {
   const saved = loadSetting<Partial<SquelchSettings>>('station.squelch', {});
-  const mode: SquelchMode = saved.mode === 'manual' ? 'manual' : 'auto';
+  const mode: SquelchMode =
+    saved.mode === 'manual' ? 'manual' : saved.mode === 'inverse' ? 'inverse' : 'auto';
   const fallback = (key: keyof SquelchSettings) =>
     tuned ? saved[key] : DEFAULT_SQUELCH[key];
   return {
@@ -93,6 +102,12 @@ function loadSquelchSettings(tuned: boolean): SquelchSettings {
     mode,
     autoThresholdDb: clampSetting(fallback('autoThresholdDb'), 0, 18, DEFAULT_SQUELCH.autoThresholdDb),
     manualThresholdDb: clampSetting(saved.manualThresholdDb, -80, -20, -50),
+    inverseThresholdDb: clampSetting(
+      saved.inverseThresholdDb,
+      INVERSE_THRESHOLD_MIN,
+      INVERSE_THRESHOLD_MAX,
+      DEFAULT_SQUELCH.inverseThresholdDb,
+    ),
     attackMs: clampSetting(saved.attackMs, ATTACK_MS_MIN, ATTACK_MS_MAX, DEFAULT_SQUELCH.attackMs),
     releaseMs: clampSetting(
       saved.releaseMs,
@@ -315,6 +330,11 @@ export function mountStation(root: HTMLElement): () => void {
     snrDb: $<HTMLElement>('#snr-db'),
     flatness: $<HTMLElement>('#flatness'),
     relearnButton: $<HTMLButtonElement>('#btn-relearn'),
+    relearnGrid: $<HTMLElement>('#squelch-relearn-grid'),
+    pttHoldRow: $<HTMLElement>('#ptt-hold-row'),
+    squelchHint: $<HTMLElement>('#squelch-hint'),
+    floorStat: $<HTMLElement>('#floor-stat'),
+    snrLabel: $<HTMLElement>('#snr-label'),
     relearnSeconds: $<HTMLSelectElement>('#relearn-seconds'),
     flatnessRelearn: $<HTMLInputElement>('#flatness-relearn'),
     flatnessOut: $<HTMLOutputElement>('#flatness-out'),
@@ -550,6 +570,7 @@ export function mountStation(root: HTMLElement): () => void {
             el('select', { id: 'squelch-mode' }, [
               el('option', { value: 'auto' }, ['Auto — track noise']),
               el('option', { value: 'manual' }, ['Manual — fixed level']),
+              el('option', { value: 'inverse' }, ['Inverse — receive below level']),
             ]),
           ]),
           el('label', { class: 'field threshold-field' }, [
@@ -560,7 +581,7 @@ export function mountStation(root: HTMLElement): () => void {
             ]),
           ]),
         ]),
-        el('div', { class: 'squelch-grid squelch-relearn-grid' }, [
+        el('div', { id: 'squelch-relearn-grid', class: 'squelch-grid squelch-relearn-grid' }, [
           el('label', { class: 'field' }, [
             el('span', {}, ['Relearn floor']),
             el('select', { id: 'relearn-seconds' }, [
@@ -583,7 +604,7 @@ export function mountStation(root: HTMLElement): () => void {
             ]),
           ]),
         ]),
-        el('div', { class: 'row-between squelch-hold-row' }, [
+        el('div', { id: 'ptt-hold-row', class: 'row-between squelch-hold-row' }, [
           el('span', { class: 'field-label' }, ['Hold floor after PTT']),
           el(
             'select',
@@ -639,14 +660,15 @@ export function mountStation(root: HTMLElement): () => void {
           el('span', { id: 'threshold-marker', class: 'meter-marker marker-threshold', attrs: { title: 'Squelch threshold' } }),
         ]),
         el('div', { class: 'meter-stats' }, [
-          el('span', {}, ['floor ', el('b', { id: 'floor-db' }, ['—'])]),
-          el('span', {}, ['SNR ', el('b', { id: 'snr-db' }, ['—'])]),
+          el('span', { id: 'floor-stat' }, ['floor ', el('b', { id: 'floor-db' }, ['—'])]),
+          el('span', {}, [
+            el('span', { id: 'snr-label' }, ['SNR ']),
+            el('b', { id: 'snr-db' }, ['—']),
+          ]),
           el('span', {}, ['flatness ', el('b', { id: 'flatness' }, ['—'])]),
           el('button', { id: 'btn-relearn', class: 'text-btn', type: 'button' }, ['Relearn floor']),
         ]),
-        el('p', { class: 'hint' }, [
-          'Auto learns the unsquelched discriminator noise while muted and opens on speech above the threshold, on a level attack, or as soon as flatness collapses to a signal. The gate can run ahead of the audio (look-ahead, 80 ms by default) so the first syllable is not clipped. Floor learning pauses while the radio is keyed and for the hold after. Relearn re-anchors the floor to a slow noise average, every N seconds, only while flatness says the input is noise. Attack and release set the gate ramp. Disable squelch to pass raw audio.',
-        ]),
+        el('p', { id: 'squelch-hint', class: 'hint' }, [AUTO_SQUELCH_HINT]),
       ]),
       el('div', { class: 'meter-block tx-meter' }, [
         el('div', { class: 'meter-head' }, [
@@ -787,16 +809,35 @@ export function mountStation(root: HTMLElement): () => void {
     ui.squelchEnabled.checked = squelchSettings.enabled;
     ui.squelchMode.value = squelchSettings.mode;
     const isAuto = squelchSettings.mode === 'auto';
-    const value = isAuto ? squelchSettings.autoThresholdDb : squelchSettings.manualThresholdDb;
+    const isInverse = squelchSettings.mode === 'inverse';
+    const value = isAuto
+      ? squelchSettings.autoThresholdDb
+      : isInverse
+        ? squelchSettings.inverseThresholdDb
+        : squelchSettings.manualThresholdDb;
 
-    ui.threshold.min = isAuto ? '0' : '-80';
-    ui.threshold.max = isAuto ? '18' : '-20';
-    ui.threshold.step = isAuto ? '0.5' : '1';
+    ui.threshold.min = isAuto ? '0' : isInverse ? String(INVERSE_THRESHOLD_MIN) : '-80';
+    ui.threshold.max = isAuto ? '18' : isInverse ? String(INVERSE_THRESHOLD_MAX) : '-20';
+    ui.threshold.step = isAuto || isInverse ? '0.5' : '1';
     ui.threshold.value = String(value);
     ui.threshold.disabled = !squelchSettings.enabled;
     ui.squelchMode.disabled = !squelchSettings.enabled;
-    ui.thresholdLabel.textContent = isAuto ? 'Open above noise' : 'Open above level';
+    ui.thresholdLabel.textContent = isAuto
+      ? 'Open above noise'
+      : isInverse
+        ? 'Receive below level'
+        : 'Open above level';
     ui.thresholdOut.textContent = isAuto ? `+${value} dB` : `${value} dBFS`;
+
+    // The learned floor, relearning and the PTT hold only exist for the
+    // noise-floor detectors; inverse mode is a bare level comparison.
+    ui.relearnGrid.hidden = isInverse;
+    ui.pttHoldRow.hidden = isInverse;
+    ui.floorStat.hidden = isInverse;
+    ui.floorMarker.hidden = isInverse;
+    ui.relearnButton.hidden = isInverse;
+    ui.snrLabel.textContent = isInverse ? 'below thr ' : 'SNR ';
+    ui.squelchHint.textContent = isInverse ? INVERSE_SQUELCH_HINT : AUTO_SQUELCH_HINT;
 
     ui.attack.value = String(squelchSettings.attackMs);
     ui.attackOut.textContent = `${squelchSettings.attackMs} ms`;
@@ -810,14 +851,16 @@ export function mountStation(root: HTMLElement): () => void {
 
   function applyRelearnControls(): void {
     const disabled = !squelchSettings.enabled;
+    const relearnDisabled = disabled || squelchSettings.mode === 'inverse';
     ui.relearnSeconds.value = String(squelchSettings.relearnSeconds);
-    ui.relearnSeconds.disabled = disabled;
+    ui.relearnSeconds.disabled = relearnDisabled;
     const percent = Math.round(squelchSettings.flatnessRelearn * 100);
     ui.flatnessRelearn.value = String(percent);
-    ui.flatnessRelearn.disabled = disabled;
+    ui.flatnessRelearn.disabled = relearnDisabled;
     ui.flatnessOut.textContent = percent > 0 ? `${percent}%` : 'off';
     ui.pttHold.value = String(squelchSettings.pttHoldSeconds);
-    ui.pttHold.disabled = disabled;
+    ui.pttHold.disabled = relearnDisabled;
+    ui.relearnButton.disabled = relearnDisabled;
     ui.lookahead.value = String(squelchSettings.lookaheadMs);
     ui.lookahead.disabled = disabled;
   }
@@ -846,9 +889,13 @@ export function mountStation(root: HTMLElement): () => void {
     const threshold =
       squelchSettings.mode === 'auto'
         ? (lastMeter?.thresholdDb ?? -60)
-        : squelchSettings.manualThresholdDb;
+        : squelchSettings.mode === 'inverse'
+          ? squelchSettings.inverseThresholdDb
+          : squelchSettings.manualThresholdDb;
     ui.thresholdMarker.style.left = `${dbToPercent(threshold)}%`;
-    if (lastMeter) ui.floorMarker.style.left = `${dbToPercent(lastMeter.floorDb)}%`;
+    if (lastMeter && squelchSettings.mode !== 'inverse') {
+      ui.floorMarker.style.left = `${dbToPercent(lastMeter.floorDb)}%`;
+    }
   }
 
   function saveSquelch(): void {
@@ -868,10 +915,14 @@ export function mountStation(root: HTMLElement): () => void {
     ui.inputFill.style.width = `${levelPercent}%`;
     ui.inputDb.textContent = formatDb(meter.levelDb);
     ui.squelchFill.style.width = `${levelPercent}%`;
-    ui.floorDb.textContent = formatDb(meter.floorDb);
-    ui.snrDb.textContent = formatDelta(meter.snrDb);
+    const inverse = meter.mode === 'inverse';
+    ui.floorDb.textContent = inverse ? '—' : formatDb(meter.floorDb);
+    // Positive margin means the input is below the threshold: receiving.
+    ui.snrDb.textContent = inverse
+      ? formatDelta(meter.thresholdDb - meter.levelDb)
+      : formatDelta(meter.snrDb);
     ui.flatness.textContent = `${Math.round(meter.flatness * 100)}%`;
-    ui.floorMarker.style.left = `${dbToPercent(meter.floorDb)}%`;
+    if (!inverse) ui.floorMarker.style.left = `${dbToPercent(meter.floorDb)}%`;
     ui.thresholdMarker.style.left = `${dbToPercent(meter.thresholdDb)}%`;
 
     const label = !meter.enabled ? 'OFF' : meter.open ? 'OPEN' : 'MUTED';
@@ -1830,13 +1881,15 @@ export function mountStation(root: HTMLElement): () => void {
     handleSquelchChanged();
   });
   ui.squelchMode.addEventListener('change', () => {
-    squelchSettings.mode = ui.squelchMode.value === 'manual' ? 'manual' : 'auto';
+    const mode = ui.squelchMode.value;
+    squelchSettings.mode = mode === 'manual' ? 'manual' : mode === 'inverse' ? 'inverse' : 'auto';
     applySquelchControls();
     handleSquelchChanged();
   });
   ui.threshold.addEventListener('input', () => {
     const value = Number(ui.threshold.value);
     if (squelchSettings.mode === 'auto') squelchSettings.autoThresholdDb = value;
+    else if (squelchSettings.mode === 'inverse') squelchSettings.inverseThresholdDb = value;
     else squelchSettings.manualThresholdDb = value;
     ui.thresholdOut.textContent =
       squelchSettings.mode === 'auto' ? `+${value} dB` : `${value} dBFS`;

@@ -137,6 +137,17 @@ test('station and client connect, key serial PTT, and release safely', async ({ 
   await expect(page.locator('#input-lowpass-out')).toHaveText('3 kHz');
   await expect(page.locator('#filter-summary')).toContainText('100 Hz – 3 kHz');
 
+  // Inverse squelch is selectable and swaps the threshold control to a
+  // "receive below" comparison; the noise-floor controls disappear.
+  await page.locator('#squelch-mode').selectOption('inverse');
+  await expect(page.locator('#threshold-label')).toHaveText('Receive below level');
+  await expect(page.locator('#threshold-out')).toHaveText('-10 dBFS');
+  await expect(page.locator('#squelch-relearn-grid')).toBeHidden();
+  await expect(page.locator('#floor-marker')).toBeHidden();
+  await expect(page.locator('#squelch-hint')).toContainText('BELOW the threshold');
+  await page.locator('#squelch-mode').selectOption('auto');
+  await expect(page.locator('#threshold-label')).toHaveText('Open above noise');
+
   // The fake microphone is a steady tone, which the discriminator squelch
   // correctly treats as noise. Disable it so the audio path can be asserted.
   await page.locator('#squelch-enabled').uncheck({ force: true });

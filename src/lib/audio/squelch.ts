@@ -1,10 +1,16 @@
-export type SquelchMode = 'auto' | 'manual';
+export type SquelchMode = 'auto' | 'manual' | 'inverse';
 
 export interface SquelchSettings {
   enabled: boolean;
   mode: SquelchMode;
   autoThresholdDb: number;
   manualThresholdDb: number;
+  /**
+   * Absolute level for inverse mode. The gate OPENS while the input is below
+   * this level, because some discriminator outputs are loudest with no carrier
+   * and go quiet when a signal arrives.
+   */
+  inverseThresholdDb: number;
   /** Gate opening ramp in milliseconds. */
   attackMs: number;
   /** Gate closing ramp in milliseconds. */
@@ -41,11 +47,16 @@ export const LOOKAHEAD_OPTIONS_MS = [0, 40, 80, 120] as const;
 /** Selectable post-PTT floor holds, in seconds. */
 export const PTT_HOLD_OPTIONS = [0, 0.1, 0.25, 0.5, 1] as const;
 
+/** Selectable inverse-squelch threshold range, in dBFS. */
+export const INVERSE_THRESHOLD_MIN = -60;
+export const INVERSE_THRESHOLD_MAX = 0;
+
 export const DEFAULT_SQUELCH: SquelchSettings = {
   enabled: true,
   mode: 'auto',
   autoThresholdDb: 3,
   manualThresholdDb: -50,
+  inverseThresholdDb: -10,
   attackMs: 3,
   releaseMs: 25,
   relearnSeconds: 0,
@@ -117,6 +128,11 @@ const TONAL_LOOKDOWN_DB = 12;
 const MIN_AUDIBLE_DB = -90;
 /** Instant attack margin above the level threshold (dB). */
 const INSTANT_ATTACK_DB = 1;
+/**
+ * Closing hysteresis for inverse mode (dB): after the gate opens below the
+ * threshold, noise must rise this far above it before the gate closes again.
+ */
+const INVERSE_HYSTERESIS_DB = 2;
 
 /**
  * Pure squelch controller, independent of Web Audio so it can be unit-tested.
@@ -124,6 +140,11 @@ const INSTANT_ATTACK_DB = 1;
  * Auto mode tracks the noise floor while muted and opens when the signal is a
  * configurable number of dB above that floor. This is what makes unsquelched
  * direct-discriminator audio usable. Manual mode uses an absolute level.
+ *
+ * Inverse mode also uses an absolute level, but opens while the input is BELOW
+ * it. Direct-discriminator outputs are often loudest with no carrier and go
+ * quiet on a signal; that transition is instant and needs none of the floor or
+ * flatness machinery.
  */
 export class SquelchController {
   private settings: SquelchSettings;
@@ -153,6 +174,7 @@ export class SquelchController {
 
   setSettings(settings: SquelchSettings): void {
     const wasEnabled = this.settings.enabled;
+    const modeChanged = this.settings.mode !== settings.mode;
     this.settings = { ...settings };
     if (!this.settings.enabled) {
       this.openState = true;
@@ -161,6 +183,13 @@ export class SquelchController {
       this.openState = false;
       this.lastAbove = 0;
       this.noiseSince = 0;
+    } else if (modeChanged) {
+      // Different detector: start clean instead of carrying the previous
+      // mode's open state and learned floor.
+      this.openState = false;
+      this.lastAbove = 0;
+      this.noiseSince = 0;
+      this.resetFloor();
     }
   }
 
@@ -222,7 +251,18 @@ export class SquelchController {
     // Floor learning is frozen while keyed and during the post-PTT hold.
     const floorHeld = this.keyed || now < this.keyedUntil;
 
-    if (this.settings.enabled) {
+    if (this.settings.enabled && this.settings.mode === 'inverse') {
+      // Receiving is the QUIET state. Level only: no floor learning, flatness
+      // debounce or hold, so the gate follows the discriminator instantly.
+      const threshold = this.settings.inverseThresholdDb;
+      if (this.openState) {
+        if (level > threshold + INVERSE_HYSTERESIS_DB) this.openState = false;
+      } else if (level < threshold) {
+        this.openState = true;
+      }
+      this.tonalTicks = 0;
+      this.noiseSince = 0;
+    } else if (this.settings.enabled) {
       const threshold = this.thresholdFor(this.floorDb);
       const instantAttack = level > threshold + INSTANT_ATTACK_DB;
 
@@ -333,6 +373,7 @@ export class SquelchController {
   }
 
   private thresholdFor(floorDb: number): number {
+    if (this.settings.mode === 'inverse') return this.settings.inverseThresholdDb;
     if (this.settings.mode === 'manual') return this.settings.manualThresholdDb;
     return floorDb + this.settings.autoThresholdDb;
   }

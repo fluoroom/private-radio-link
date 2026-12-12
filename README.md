@@ -163,7 +163,7 @@ signals. The built-in detector:
   cross-frame averaging — the number on screen is what the squelch is using);
 - learns the current noise floor while muted (fast down, very slow up);
 - re-anchors the floor to a slow average of the noise level while muted, every
-  every N seconds (default: **off, drift only**), and only while flatness says the
+  N seconds (default: **off, drift only**), and only while flatness says the
   input is noise (**Relearn while noise-like**, default **45 %**);
 - opens the audio gate on the first of: the level rising above the floor by the
   configured threshold (Auto mode, default **+3 dB**), a fast level attack, or a
@@ -186,6 +186,11 @@ signals. The built-in detector:
   lower for a snappier link, higher if first syllables clip. It is bypassed when
   squelch is off.
 - can instead use a fixed absolute dBFS threshold (Manual mode, level only);
+- can instead use **Inverse** mode, where the gate opens while the input is
+  **below** an absolute dBFS threshold (default **-10 dBFS**). Some discriminator
+  outputs are loudest with no carrier and go quiet on a received signal, so
+  "receiving" is the quiet state. Inverse mode is level-only — no floor learning,
+  flatness or hold — which makes it much faster than the adaptive detector;
 - shows live level, learned floor, SNR, threshold, and OPEN/MUTED state;
 - has separate attack and release controls (defaults 3 ms and 25 ms) for the
   gate ramp, independent of the look-ahead delay;
@@ -194,6 +199,13 @@ signals. The built-in detector:
 Auto mode is the right starting point: tune the radio's volume so noise sits around
 -55 to -45 dBFS, then adjust the threshold so quiet speech opens the gate but noise
 does not. The gate ramps are click-free.
+
+If the discriminator inverts the usual relationship — idle noise is the loudest the
+input ever gets, and even a strong signal stays below it — use **Inverse** instead.
+For example, with idle noise peaking at **-7 dBFS** and the loudest received signal
+never above **-12 dBFS**, a threshold of **-10 dBFS** separates them cleanly. Set it
+between the two levels; 2 dB of hysteresis keeps the gate from chattering between
+them. No floor needs to learn, so opening is immediate.
 
 The relearn controls handle a drifting band or an input whose level changed after the
 session started. The re-anchor only uses the *slow* noise average, and only after the
@@ -356,7 +368,9 @@ is active.
 
 **Squelch never opens / chops speech.** Lower the Auto threshold (or switch to Manual
 and lower the absolute threshold), check input level, and press **Relearn noise
-floor** while the radio is quiet. If the band noise drifts during a session, lower
+floor** while the radio is quiet. If your discriminator is *louder* with no signal
+and goes quiet on a signal, do not fight Auto — choose **Inverse** and set the
+threshold between the two levels. If the band noise drifts during a session, lower
 **Relearn floor → Every N seconds** for a drifting band (0.25 s tracks fast QSB;
 default is off, drift only); if a weak carrier below the threshold keeps getting
 absorbed, lower **Relearn while noise-like** (45 % default) or switch it off.
