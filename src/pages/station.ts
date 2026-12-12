@@ -33,6 +33,11 @@ import {
   type StationMeter,
 } from '../lib/audio/station-audio';
 import {
+  DEFAULT_PTT_PRE_ROLL_MS,
+  PTT_PRE_ROLL_OPTIONS_MS,
+  snapPttPreRollMs,
+} from '../lib/audio/timing';
+import {
   ATTACK_MS_MAX,
   ATTACK_MS_MIN,
   DEFAULT_SQUELCH,
@@ -241,6 +246,9 @@ export function mountStation(root: HTMLElement): () => void {
   const storedMonitor = loadSetting<boolean>('station.monitor', false);
   const tuned = consumeTunedDefaults();
   let squelchSettings = loadSquelchSettings(tuned);
+  let pttPreRollMs = snapPttPreRollMs(
+    loadSetting<unknown>('station.pttPreRollMs', DEFAULT_PTT_PRE_ROLL_MS),
+  );
   let inputFilters = loadInputFilters(tuned);
   let serialSettings = loadSerialSettings();
 
@@ -354,6 +362,7 @@ export function mountStation(root: HTMLElement): () => void {
     flatnessOut: $<HTMLOutputElement>('#flatness-out'),
     pttHold: $<HTMLSelectElement>('#ptt-hold'),
     lookahead: $<HTMLSelectElement>('#lookahead'),
+    pttPreRoll: $<HTMLSelectElement>('#ptt-preroll'),
     txFill: $<HTMLElement>('#tx-fill'),
     txDb: $<HTMLElement>('#tx-db'),
     txLatency: $<HTMLElement>('#tx-latency'),
@@ -380,6 +389,7 @@ export function mountStation(root: HTMLElement): () => void {
   });
 
   const playback = new StationPlayback(handleTxLevel, (message) => toast(message, 'error'));
+  playback.setPreRollMs(pttPreRollMs);
 
   const serial = new SerialPtt(serialSettings, handleSerialStatus);
 
@@ -387,6 +397,7 @@ export function mountStation(root: HTMLElement): () => void {
   ui.linkBase.value = storedBase;
   ui.monitor.checked = storedMonitor;
   ui.bitrateSelect.value = String(getOpusBitrateKbps());
+  ui.pttPreRoll.value = String(pttPreRollMs);
   ui.baud.value = String(serialSettings.baudRate);
   ui.lineRts.checked = serialSettings.rts;
   ui.lineDtr.checked = serialSettings.dtr;
@@ -701,10 +712,10 @@ export function mountStation(root: HTMLElement): () => void {
               ),
             ]),
             el('div', { class: 'field' }, [
-              el('span', {}, [t('Squelch look-ahead')]),
+              el('span', {}, [t('RX squelch look-ahead')]),
               el(
                 'select',
-                { id: 'lookahead', attrs: { 'aria-label': t('Squelch look-ahead in milliseconds') } },
+                { id: 'lookahead', attrs: { 'aria-label': t('RX squelch look-ahead in milliseconds') } },
                 LOOKAHEAD_OPTIONS_MS.map((ms) =>
                   el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
                 ),
@@ -752,11 +763,31 @@ export function mountStation(root: HTMLElement): () => void {
           el('span', {}, [`${t('latency')} `, el('b', { id: 'tx-latency' }, ['—'])]),
         ]),
       ]),
-      el('label', { class: 'field bitrate-field' }, [
-        el('span', {}, [t('Voice bitrate')]),
-        el('select', { id: 'bitrate-select' }, OPUS_BITRATE_OPTIONS_KBPS.map((kbps) =>
-          el('option', { value: String(kbps) }, [`${kbps} kbps`]),
-        )),
+      el('div', { class: 'tx-controls' }, [
+        el('label', { class: 'field' }, [
+          el('span', {}, [t('Voice bitrate')]),
+          el('select', { id: 'bitrate-select' }, OPUS_BITRATE_OPTIONS_KBPS.map((kbps) =>
+            el('option', { value: String(kbps) }, [`${kbps} kbps`]),
+          )),
+        ]),
+        el('label', { class: 'field' }, [
+          el('span', {}, [t('PTT pre-roll')]),
+          el(
+            'select',
+            {
+              id: 'ptt-preroll',
+              attrs: {
+                'aria-label': t('PTT pre-roll in milliseconds'),
+                title: t(
+                  'Buffers client audio before the radio key. Separate from the RX squelch look-ahead.',
+                ),
+              },
+            },
+            PTT_PRE_ROLL_OPTIONS_MS.map((ms) =>
+              el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
+            ),
+          ),
+        ]),
       ]),
       el('label', { class: 'switch monitor-switch' }, [
         el('input', { id: 'monitor', type: 'checkbox' }),
@@ -2036,6 +2067,12 @@ export function mountStation(root: HTMLElement): () => void {
     squelchSettings.lookaheadMs = Number(ui.lookahead.value) || 0;
     applyRelearnControls();
     handleSquelchChanged();
+  });
+  ui.pttPreRoll.addEventListener('change', () => {
+    pttPreRollMs = snapPttPreRollMs(Number(ui.pttPreRoll.value));
+    ui.pttPreRoll.value = String(pttPreRollMs);
+    playback.setPreRollMs(pttPreRollMs);
+    saveSetting('station.pttPreRollMs', pttPreRollMs);
   });
 
   ui.inputSelect.addEventListener('change', () => {

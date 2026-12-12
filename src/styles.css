@@ -1481,9 +1481,11 @@ input[type="range"]:disabled {
   margin-top: 12px;
 }
 
-.bitrate-field {
+.tx-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
   margin-top: 16px;
-  max-width: 260px;
 }
 
 .monitor-switch {
@@ -2200,7 +2202,8 @@ input[type="range"]:disabled {
 
   .radio-panel .field-stack.radio-devices,
   .squelch-grid,
-  .range-grid {
+  .range-grid,
+  .tx-controls {
     grid-template-columns: minmax(0, 1fr);
   }
 

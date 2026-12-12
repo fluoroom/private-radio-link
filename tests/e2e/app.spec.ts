@@ -160,6 +160,21 @@ test('station fits 1920x1080 without page or panel scrolling', async ({ browser 
   await context.close();
 });
 
+test('RX look-ahead and PTT pre-roll are independent and persist', async ({ page }) => {
+  await page.goto('/station');
+  await expect(page.locator('#ptt-preroll')).toHaveValue('120');
+  await page.locator('details.advanced-block summary').click();
+  await expect(page.locator('#lookahead')).toHaveValue('80');
+
+  await page.locator('#lookahead').selectOption('40');
+  await page.locator('#ptt-preroll').selectOption('200');
+  await page.reload();
+
+  await expect(page.locator('#ptt-preroll')).toHaveValue('200');
+  await page.locator('details.advanced-block summary').click();
+  await expect(page.locator('#lookahead')).toHaveValue('40');
+});
+
 test('landing page presents both modes', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Your radio/ })).toBeVisible();

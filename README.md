@@ -202,13 +202,16 @@ signals. The built-in detector:
 - keys the radio **immediately on PTT** (holding the button reserves the talker slot
   and forces the key), but **does not unkey on release while client audio is still
   arriving**: the inbound stream holds the key until it has been silent for ~0.5 s,
-  so the delayed tail plays in full. A **120 ms pre-roll** buffers the client's voice
-  before the key gate, so the first syllable is not clipped while the radio comes up;
-- runs the gate **ahead of the audio** (look-ahead, default **80 ms**, selectable
-  Off/40/80/120), so the onset of a word is already inside an open gate instead of
-  being clipped. This is pure added receive latency while squelch is enabled — set it
-  lower for a snappier link, higher if first syllables clip. It is bypassed when
-  squelch is off.
+  so the delayed tail plays in full. A **PTT pre-roll** buffers the client's voice
+  before the key gate, so the first syllable is not clipped while the radio comes up
+  (default **120 ms**, selectable Off/40/80/120/160/200 in **Client audio**);
+- runs the **RX gate** ahead of the audio (**RX squelch look-ahead**, default
+  **80 ms**, Off/40/80/120 in **Detection and timing**), so the onset of a word is
+  already inside an open gate instead of being clipped. This is pure added receive
+  latency while squelch is enabled — set it lower for a snappier link, higher if
+  first syllables clip. It is bypassed when squelch is off. It is independent of the
+  PTT pre-roll: one delays received audio, the other delays client voice before
+  keying.
 - can instead use a fixed absolute dBFS threshold (Manual mode, level only);
 - can instead use **Inverse** mode, where the gate opens while the input is
   **below** an absolute dBFS threshold (default **-10 dBFS**). Some discriminator
@@ -217,7 +220,7 @@ signals. The built-in detector:
   flatness or hold — which makes it much faster than the adaptive detector;
 - shows live level, learned floor, SNR, threshold, and OPEN/MUTED state;
 - has separate attack and release controls (defaults 3 ms and 25 ms) for the
-  gate ramp, independent of the look-ahead delay;
+  gate ramp, independent of the RX look-ahead and PTT pre-roll;
 - can be disabled entirely, and the floor can be relearned from the UI.
 
 Auto mode is the right starting point: tune the radio's volume so noise sits around

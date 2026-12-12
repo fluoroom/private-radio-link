@@ -8,6 +8,7 @@ import {
 import { t } from '../i18n';
 import { RemoteAudioPrimer } from './remote-audio';
 import { VOICE_SAMPLE_RATE, createVoiceAudioContext } from './context';
+import { DEFAULT_PTT_PRE_ROLL_MS, PTT_PRE_ROLL_MAX_MS, pttPreRollSeconds } from './timing';
 
 export interface StationMeter extends SquelchSnapshot {
   flatness: number;
@@ -44,9 +45,6 @@ export const INPUT_FILTER_LIMITS = {
   // Nyquist of the 24 kHz voice graph: anything above this would alias/filter away.
   lowpassMax: VOICE_SAMPLE_RATE / 2,
 };
-
-/** Pre-roll for the client → radio path: key before the audio reaches the card. */
-const TX_PREROLL_S = 0.12;
 
 /**
  * Default look-ahead between the detector tap and the squelch gate, before the
@@ -453,6 +451,7 @@ export class StationPlayback {
   private meterTimer: number | null = null;
   private timeData: Float32Array<ArrayBuffer> | null = null;
   private keyed = false;
+  private preRollMs = DEFAULT_PTT_PRE_ROLL_MS;
   private outputId = '';
   private onLevel: (levelDb: number) => void;
   private onError: (message: string) => void;
@@ -468,6 +467,29 @@ export class StationPlayback {
 
   resume(): void {
     void this.ctx?.resume().catch(() => undefined);
+  }
+
+  /**
+   * PTT/TX pre-roll in milliseconds. This is deliberately independent of the
+   * RX squelch look-ahead: one delays client voice before the key gate, the
+   * other delays receiver audio after the squelch detector.
+   */
+  setPreRollMs(ms: number): void {
+    this.preRollMs = Math.min(
+      PTT_PRE_ROLL_MAX_MS,
+      Math.max(0, Number.isFinite(ms) ? ms : DEFAULT_PTT_PRE_ROLL_MS),
+    );
+    if (this.ctx && this.lookahead) {
+      this.lookahead.delayTime.setTargetAtTime(
+        pttPreRollSeconds(this.preRollMs),
+        this.ctx.currentTime,
+        0.01,
+      );
+    }
+  }
+
+  get preRollMsValue(): number {
+    return this.preRollMs;
   }
 
   /** Must run inside a user gesture on the station page. */
@@ -516,10 +538,10 @@ export class StationPlayback {
     this.inputData = new Float32Array(this.inputAnalyser.fftSize);
     this.source.connect(this.inputAnalyser);
 
-    // Pre-roll: the station keys the radio from this tap, so the first 120 ms of
-    // the client's audio are buffered and played into an already-keyed radio.
+    // Pre-roll: the station keys the radio from this tap, so the configured
+    // amount of client audio is buffered and played into an already-keyed radio.
     this.lookahead = this.ctx.createDelay(0.5);
-    this.lookahead.delayTime.value = TX_PREROLL_S;
+    this.lookahead.delayTime.value = pttPreRollSeconds(this.preRollMs);
 
     this.keyGate = this.ctx.createGain();
     this.keyGate.gain.value = this.keyed ? 1 : 0;
