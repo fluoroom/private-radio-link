@@ -14,3 +14,4 @@ blob-report/
 .npm-cache/
 
 .docker-config/
+.skills/

@@ -1,9 +1,9 @@
 # Private Radio Link — Project State
 
-Last updated: 2026-12-12 (multi-client + discriminator squelch work)
+Last updated: 2026-12-12 (UI overhaul, localization, inverse squelch)
 Repo: https://github.com/fluoroom/private-radio-link
-Status: **v1.1.0 delivered** plus the multi-client and discriminator-squelch work —
-tests green, committed and pushed to `origin/main`.
+Status: **v1.1.0 delivered** plus multi-client, discriminator squelch and the
+responsive/localized UI overhaul — tests green.
 
 This file is the working memory for the build. README.md is the user-facing manual.
 Keep both in sync when behavior changes.
@@ -19,7 +19,7 @@ A private, self-hosted "EchoLink but mine" web app with **one web build, two mod
   audio from a USB sound interface, plays the remote client's audio into the radio's
   TX input, and serves a QR code + client link.
 - **Client mode** (`/c/<room>`, phone or desktop): one tidy screen with a big PTT,
-  volume, mic gain, filter presets, and noise reduction.
+  volume and mic gain. No receive filters: the station already band-passes audio.
 
 The Node server **never proxies audio**. It only serves static assets and relays
 WebRTC signaling over WebSocket. Audio is peer-to-peer (or through an optional
@@ -40,7 +40,9 @@ external TURN server when explicitly configured).
 | Room lifetime | **New secret room every station start.** |
 | TURN | Optional, env-configured, **off by default**. If used, audio relays through that TURN server, never through this app server. |
 | Theme | **Auto (follows OS/browser)** by default, with explicit **Dark tactical** and **Light** palettes. Three-state switch on home/station/client; persisted locally. |
-| Client filter | **Presets + noise reduction**: Off / Voice / Narrow / CW + NR toggle. |
+| Language | **Auto-detect Spanish, else English.** All UI copy, statuses, errors and toasts localized. `?lang=es|en` only as an explicit override. |
+| Client filter | **Removed (2026-12-12).** Client keeps Volume + Mic gain only; the station's receiver band-pass is the single voice filter. |
+| UI scale | Mobile-first type (16 px base), ≥44 px touch targets, fixed-width range readouts, three-column desktop station console. |
 
 ---
 
@@ -55,9 +57,13 @@ external TURN server when explicitly configured).
   invert; manual PTT test; QR + copyable client URL; session/guest status; local
   monitor toggle; automatic unkey on disconnect/page close; optional TX timeout.
 - Client: join screen (tap to connect, handles mic permission), big hold-to-talk
-  button, live RX level ring, TX timer, volume, mic gain, filter presets, NR,
-  connection/radio status, reconnect handling, settings sheet for mic/output
-  devices and connection path, keep-screen-awake, haptics, no hot mic off PTT.
+  button, live RX level ring, TX timer, volume, mic gain, connection/radio status,
+  reconnect handling, settings sheet for mic/output devices and connection path,
+  keep-screen-awake, haptics, no hot mic off PTT.
+- Localization (en/es) with browser-language detection, `lang` attribute, localized
+  titles/descriptions, and full coverage enforced by a unit test.
+- Responsive layout verified at 360/375/390/768/1024/1440 with no horizontal scroll;
+  sliders keep a fixed readout width so value changes cannot resize the track.
 - Signaling server: rooms, host/guest pairing, SDP/ICE relay, cleanup, ping/pong.
 - Cloudflare-friendly: relative URLs, WSS, no assumptions about inbound port.
 - Docker multi-stage image and Compose file serving on port **8091**.
@@ -131,10 +137,10 @@ src/
     wake-lock.ts
     format.ts
     audio/
-      constants.ts        filter presets, thresholds
+      constants.ts        client defaults (volume, mic gain)
       squelch.ts          pure squelch controller + audio detector
       station-audio.ts    radio in graph, squelch gate, monitor, playback
-      client-audio.ts     mic chain, RX filter/NR/volume chain
+      client-audio.ts     mic chain, RX volume/limiter chain (no filters)
   pages/
     home.ts
     station.ts
@@ -260,12 +266,13 @@ getUserMedia(radio in; EC/NS/AGC OFF)
 ### Client RX chain
 
 ```
-remote track → source → highpass+lowpass (preset) → NR expander → volume → output
-                         ↘ analyser for RX ring
+remote track → source → analyser → volume → limiter → output
+                          ↘ RX level ring
 ```
 
-- Presets: Off (20 Hz–20 kHz), Voice (300–3000), Narrow (500–2200), CW (600–1100).
-- NR is a smooth downward expander/noise gate (not spectral subtraction); documented.
+- No receive filters or NR: the station's receiver band-pass (and squelch) already
+  decides what is sent, so a second client-side filter only added latency and a
+  control to explain. `client.filter`/`client.nr` keys are ignored if still stored.
 - Output device via `AudioContext.setSinkId` when supported; otherwise system route.
 - AudioContext created/resumed inside the Connect tap (mobile autoplay rules).
 
@@ -301,15 +308,22 @@ getUserMedia(mic; AGC off, NS+EC on)
 
 ## 9. UX notes
 
-- Station is optimized for desktop but usable at tablet widths; three panels
-  (Session / Radio audio / PTT & serial) collapse gracefully.
+- Station is a three-column console on desktop (Session · Radio audio · PTT +
+  transmit path), a single column below 1101 px. Advanced squelch lives in a
+  disclosure so the daily controls stay quiet without losing features.
 - Client is mobile-first, uses `100dvh` and safe-area insets; PTT is the visual
-  anchor (~clamp 200–280 px), status above, compact controls below.
+  anchor (up to 330 px), status above, two 44 px sliders below. At ≥900 px it becomes
+  a two-column PTT + controls layout instead of a stretched phone column.
+- Desktop and phone both use the same type scale (16 px body, 13–15 px supporting
+  copy); the old 9–11 px labels are gone.
+- Range controls are a header row (label + fixed 8ch tabular readout) over a
+  full-width track, so the thumb never moves under the finger during a value change.
 - Client control screen only appears after a successful tap-to-connect, which also
   satisfies audio/mic gesture requirements.
 - Every disabled PTT explains why ("Radio PTT not ready", "Reconnecting…").
-- Persist: volume, mic gain, filter, NR, device IDs, serial settings, squelch mode
-  and thresholds, station name, optional public base URL.
+- Persist: volume, mic gain, device IDs, serial settings, squelch mode and
+  thresholds, station name, optional public base URL. Old filter/NR keys are left
+  inert in storage rather than migrated.
 - Respect `prefers-reduced-motion`; visible focus states; keyboard hold on Space/Enter.
 - Toasts for copy success, serial errors, PTT rejection, host ended.
 
@@ -382,7 +396,7 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 - [x] Station: squelch detector/controller + UI meter + unit tests
 - [x] Station: WebRTC host, data channel, QR/link, session lifecycle
 - [x] Station: full styles + responsive layout
-- [x] Client: audio graphs, filters/NR/volume/mic gain
+- [x] Client: audio graphs, volume/mic gain (filters/NR removed 2026-12-12)
 - [x] Client: WebRTC guest, PTT safety, reconnect, settings, status UI
 - [x] Client: mobile-first styles + polish
 - [x] Landing page + manifest/favicon
@@ -403,20 +417,23 @@ terminates TLS. Never expose the origin port publicly without a firewall.
 Run on 2026-12-12 (America/Buenos_Aires):
 
 - `npm run typecheck` — clean.
-- `npm test` — **45 unit tests passing** (squelch math/adaptation/hold/manual/
+- `npm test` — **49 unit tests passing** (squelch math/adaptation/hold/manual/
   inverse, gate attack/release envelope, spectral flatness, Opus bitrate, room
-  validation/lifecycle/signaling/cleanup).
-- `npm run build` — Vite production build, ~268 kB JS / ~48 kB CSS before gzip.
-- `npm run test:e2e` — **6 Playwright tests passing**:
-  1. landing + client link-entry screens render;
-  2. station starts audio and QR, fake serial connects, client joins over WebRTC,
+  validation/lifecycle/signaling/cleanup, Spanish translation coverage and
+  placeholder integrity).
+- `npm run build` — Vite production build, ~296 kB JS / ~36 kB CSS before gzip.
+- `npm run test:e2e` — **8 Playwright tests passing**:
+  1. Spanish browser gets `lang="es"` and Spanish home/station/client copy;
+  2. no horizontal scroll on home/station/client at 360/390/768/1440;
+  3. landing + client link-entry screens render;
+  4. station starts audio and QR, fake serial connects, client joins over WebRTC,
      PTT keys both RTS+DTR, audio levels move in both directions, release unkeys,
-     filter/NR/settings work, inverse squelch swaps the threshold/floor UI,
-     end session closes serial and disables client PTT;
-  3. client PTT stays disabled/“PTT offline” until station serial is connected;
-  4. expired room link produces a friendly offline error;
-  5. Auto/Dark/Light theme switch, persistence, and live OS changes;
-  6. two clients share the room, hear each other, and key one at a time.
+     inverse squelch swaps the threshold/floor UI, sliders keep their width while
+     the value changes, end session closes serial and disables client PTT;
+  5. client PTT stays disabled/“PTT offline” until station serial is connected;
+  6. expired room link produces a friendly offline error;
+  7. Auto/Dark/Light theme switch, persistence, and live OS changes;
+  8. two clients share the room, hear each other, and key one at a time.
 - Docker image (`node:22-alpine`, multi-stage) built, run as non-root on **8091**,
   health status reached `healthy`, `/healthz`, `/api/rtc`, SPA, hashed assets,
   `theme-init.js`, and browser theme switching all verified with zero console errors.
@@ -499,6 +516,24 @@ Run on 2026-12-12 (America/Buenos_Aires):
   keeps the key up until the inbound stream has been silent for 12 ticks (~0.5 s),
   so the delayed tail is transmitted in full. Fixes both the early unkey and the
   clipped tail on high-jitter links. Covered by the existing PTT e2e tests.
+- UI overhaul: new tokens and a mobile-first scale (16 px body, 13–15 px support
+  copy, no 9–11 px labels), Bricolage Grotesque display + Inter body self-hosted
+  under `public/fonts`, 44 px touch targets, 8/12/18/24 px radius scale, solid
+  surfaces, visible focus rings and reduced-motion support. Station becomes a
+  three-column console (Session · Radio audio · PTT + Transmit path) at ≥1101 px and
+  a single column below; advanced squelch/timing controls live in a disclosure.
+  Client becomes two columns at ≥900 px and keeps the PTT as the visual anchor on
+  phones. Range controls are header-row + full-width track with a fixed 8ch tabular
+  readout, fixing the resize/feedback loop reported on the phone.
+- Localization: `src/lib/i18n.ts` + `src/lib/i18n-es.ts`. Language is detected from
+  `navigator.languages` (Spanish if any starts with `es`, otherwise English);
+  `?lang=es|en` overrides for a link. `<html lang>`, titles and descriptions are
+  updated. All pages, status messages, errors, toasts and aria labels go through
+  `t()`, and `tests/i18n.test.ts` fails if a `t()` literal has no Spanish entry or
+  if placeholders differ.
+- Client filters removed: no Off/Voice/Narrow/CW presets and no NR expander in the
+  UI or audio graph. The client keeps Volume and Mic gain only; old
+  `client.filter`/`client.nr` storage keys are inert.
 - Muting: while keyed, the station mutes the radio RX stream to clients
   (`StationInput.setStreamMuted`, monitor unaffected); a client always mutes its own
   receive chain while holding PTT (`ClientAudio.setTransmitting`).

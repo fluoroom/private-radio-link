@@ -1,12 +1,21 @@
 import { el, must, randomRoomId } from '../lib/dom';
-import { dbToPercent, formatDb, formatDelta, isLocalHostname, normalizeBaseUrl } from '../lib/format';
+import {
+  dbToPercent,
+  formatDb,
+  formatDecimal,
+  formatDelta,
+  isLocalHostname,
+  normalizeBaseUrl,
+} from '../lib/format';
 import { icon } from '../lib/icons';
 import { renderQr } from '../lib/qr';
+import { t, plural } from '../lib/i18n';
 import { loadSetting, saveSetting } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { clientPath } from '../lib/router';
 import { brand, setBadge } from '../ui/chrome';
 import { themeSwitch } from '../ui/theme-switch';
+import { initRangeFills, rangeField, syncRangeFill } from '../ui/controls';
 import {
   SerialPtt,
   type SerialSettings,
@@ -47,11 +56,17 @@ import { PeerLink, loadIceServers, type PeerCallbacks, type PeerSignal } from '.
 const MAX_TX_MS = 180_000;
 const STATUS_THROTTLE_MS = 120;
 
-const AUTO_SQUELCH_HINT =
-  'Auto learns the unsquelched discriminator noise while muted and opens on speech above the threshold, on a level attack, or as soon as flatness collapses to a signal. The gate can run ahead of the audio (look-ahead, 80 ms by default) so the first syllable is not clipped. Floor learning pauses while the radio is keyed and for the hold after. Relearn re-anchors the floor to a slow noise average, every N seconds, only while flatness says the input is noise. Attack and release set the gate ramp. Disable squelch to pass raw audio.';
+function autoSquelchHint(): string {
+  return t(
+    'Auto learns the unsquelched discriminator noise while muted and opens on speech above the threshold, on a level attack, or as soon as flatness collapses to a signal. The gate can run ahead of the audio (look-ahead, 80 ms by default) so the first syllable is not clipped. Floor learning pauses while the radio is keyed and for the hold after. Relearn re-anchors the floor to a slow noise average, every N seconds, only while flatness says the input is noise. Attack and release set the gate ramp. Disable squelch to pass raw audio.',
+  );
+}
 
-const INVERSE_SQUELCH_HINT =
-  'Inverse opens the gate while the input is BELOW the threshold — for discriminators whose noise is loudest with no carrier and quiet on a received signal. It is level-only: no floor learning, flatness or hold, so it follows a signal immediately. Set the threshold between the idle noise level and the quietest received signal. Attack and release set the gate ramp.';
+function inverseSquelchHint(): string {
+  return t(
+    'Inverse opens the gate while the input is BELOW the threshold — for discriminators whose noise is loudest with no carrier and quiet on a received signal. It is level-only: no floor learning, flatness or hold, so it follows a signal immediately. Set the threshold between the idle noise level and the quietest received signal. Attack and release set the gate ramp.',
+  );
+}
 
 /** Keying follows the client's audio stream, not the button press. */
 const VAD_INTERVAL_MS = 40;
@@ -150,11 +165,8 @@ function snapLookahead(value: number): number {
 }
 
 function formatHz(hz: number): string {
-  if (hz >= 1000) {
-    const khz = hz / 1000;
-    return `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
-  }
-  return `${Math.round(hz)} Hz`;
+  if (hz >= 1000) return `${formatDecimal(hz / 1000, 1)} kHz`;
+  return `${formatDecimal(hz, 0)} Hz`;
 }
 
 function loadInputFilters(tuned: boolean): InputFilters {
@@ -200,7 +212,7 @@ function loadSerialSettings(): SerialSettings {
 async function copyText(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    toast('Client link copied.', 'success');
+    toast(t('Client link copied.'), 'success');
     return;
   } catch {
     /* fall back below */
@@ -212,14 +224,14 @@ async function copyText(text: string): Promise<void> {
     area.select();
     document.execCommand('copy');
     area.remove();
-    toast('Client link copied.', 'success');
+    toast(t('Client link copied.'), 'success');
   } catch {
-    toast('Could not copy the link. Select it manually.', 'error');
+    toast(t('Could not copy the link. Select it manually.'), 'error');
   }
 }
 
 export function mountStation(root: HTMLElement): () => void {
-  document.title = 'Station — Private Radio Link';
+  document.title = t('Station — Private Radio Link');
   document.body.className = 'page-station';
 
   const storedName = loadSetting<string>('station.name', 'My Station');
@@ -264,7 +276,7 @@ export function mountStation(root: HTMLElement): () => void {
       brand(),
       el('div', { class: 'topbar-right' }, [
         themeSwitch(),
-        el('span', { class: 'mode-tag' }, ['STATION']),
+        el('span', { class: 'mode-tag' }, [t('STATION')]),
         el('a', { class: 'topbar-link', href: '/' }, ['Exit']),
       ]),
     ]),
@@ -272,17 +284,19 @@ export function mountStation(root: HTMLElement): () => void {
       buildSessionPanel(),
       buildRadioPanel(),
       buildPttPanel(),
+      buildTxPanel(),
     ]),
     el('footer', { class: 'site-footer' }, [
-      el('span', { text: 'Media is peer-to-peer.' }),
+      el('span', { text: t('Media is peer-to-peer.') }),
       el('span', { class: 'footer-sep', text: '·' }),
-      el('span', { text: 'This server only serves files and relays signaling.' }),
+      el('span', { text: t('This server only serves files and relays signaling.') }),
       el('span', { class: 'footer-sep', text: '·' }),
-      el('span', { text: 'Audio is never proxied here.' }),
+      el('span', { text: t('Audio is never proxied here.') }),
     ]),
   ]);
 
   root.append(page);
+  initRangeFills(page);
 
   const $ = <T extends Element>(selector: string): T => must<T>(page, selector);
   const ui = {
@@ -369,7 +383,7 @@ export function mountStation(root: HTMLElement): () => void {
 
   const serial = new SerialPtt(serialSettings, handleSerialStatus);
 
-  ui.stationName.value = storedName || 'My Station';
+  ui.stationName.value = storedName || t('My Station');
   ui.linkBase.value = storedBase;
   ui.monitor.checked = storedMonitor;
   ui.bitrateSelect.value = String(getOpusBitrateKbps());
@@ -387,20 +401,27 @@ export function mountStation(root: HTMLElement): () => void {
 
   if (!SerialPtt.supported) {
     ui.serialButton.disabled = true;
-    ui.serialButton.textContent = 'Web Serial unavailable';
-    ui.serialInfo.textContent =
-      'Serial PTT needs desktop Chrome or Edge over HTTPS (or localhost). Firefox/Safari cannot key the radio.';
+    ui.serialButton.textContent = t('Web Serial unavailable');
+    ui.serialInfo.textContent = t(
+      'Serial PTT needs desktop Chrome or Edge over HTTPS (or localhost). Firefox/Safari cannot key the radio.',
+    );
   } else {
     void serial.listAuthorizedPorts().then((count) => {
       if (serial.isOpen) return;
       ui.serialInfo.textContent = count
-        ? `${count} authorized port${count === 1 ? '' : 's'} remembered. Connect to reuse it.`
-        : 'Pick the USB serial PTT interface. RTS and DTR are used as control lines only.';
+        ? plural(
+            count,
+            '1 authorized port remembered. Connect to reuse it.',
+            '{n} authorized ports remembered. Connect to reuse one.',
+          )
+        : t('Pick the USB serial PTT interface. RTS and DTR are used as control lines only.');
     });
   }
 
   if (!window.isSecureContext) {
-    showStartError('This page is not a secure context. Microphone and Web Serial need HTTPS (or localhost).');
+    showStartError(
+      t('This page is not a secure context. Microphone and Web Serial need HTTPS (or localhost).'),
+    );
   }
 
 
@@ -408,43 +429,48 @@ export function mountStation(root: HTMLElement): () => void {
     return el('section', { class: 'panel session-panel' }, [
       el('div', { class: 'panel-head' }, [
         el('div', {}, [
-          el('p', { class: 'panel-kicker', text: 'SHARE' }),
-          el('h2', {}, ['Session']),
+          el('p', { class: 'panel-kicker', text: t('SHARE') }),
+          el('h2', {}, [t('Session')]),
         ]),
         el('span', { id: 'session-badge', class: 'badge badge-neutral' }, [
           el('span', { class: 'badge-dot' }),
-          el('span', { class: 'badge-text', text: 'Off air' }),
+          el('span', { class: 'badge-text', text: t('Off air') }),
         ]),
       ]),
       el('div', { id: 'session-idle', class: 'session-idle' }, [
         el('label', { class: 'field' }, [
-          el('span', { text: 'Station name / callsign' }),
+          el('span', {}, [t('Station name / callsign')]),
           el('input', {
             id: 'station-name',
             type: 'text',
             maxlength: '48',
             autocomplete: 'off',
             spellcheck: 'false',
-            placeholder: 'e.g. LU1ABC',
+            placeholder: t('e.g. LU1ABC'),
           }),
         ]),
         el('p', { class: 'panel-copy' }, [
-          'Start the radio audio and publish a fresh one-time client link. The room secret is discarded when you end the session.',
+          t(
+            'Start the radio audio and publish a fresh one-time client link. The room secret is discarded when you end the session.',
+          ),
         ]),
         el('button', { id: 'btn-start', class: 'btn btn-primary btn-block btn-lg', type: 'button' }, [
-          'Start station',
+          t('Start station'),
         ]),
-        el('p', { id: 'start-error', class: 'form-error', hidden: true }),
+        el('p', { id: 'start-error', class: 'form-error', hidden: true, attrs: { role: 'alert' } }),
         el('ul', { class: 'check-list' }, [
-          el('li', {}, ['Chrome / Edge on desktop for Web Serial and device selection.']),
-          el('li', {}, ['Radio audio in/out through a USB sound interface.']),
-          el('li', {}, ['Open this page over your public HTTPS address before sharing.']),
+          el('li', {}, [t('Chrome / Edge on desktop for Web Serial and device selection.')]),
+          el('li', {}, [t('Radio audio in/out through a USB sound interface.')]),
+          el('li', {}, [t('Open this page over your public HTTPS address before sharing.')]),
         ]),
       ]),
       el('div', { id: 'session-live', class: 'session-live', hidden: true }, [
         el('div', { class: 'qr-card' }, [
-          el('canvas', { id: 'qr-canvas', attrs: { role: 'img' } }),
-          el('span', { class: 'qr-label', text: 'SCAN TO CONNECT' }),
+          el('canvas', {
+            id: 'qr-canvas',
+            attrs: { role: 'img', 'aria-label': t('QR code with the client link') },
+          }),
+          el('span', { class: 'qr-label', text: t('SCAN TO CONNECT') }),
         ]),
         el('p', { id: 'link-warning', class: 'inline-warning', hidden: true }),
         el('div', { class: 'link-row' }, [
@@ -453,7 +479,7 @@ export function mountStation(root: HTMLElement): () => void {
             id: 'btn-copy',
             class: 'icon-btn',
             type: 'button',
-            attrs: { title: 'Copy client link', 'aria-label': 'Copy client link' },
+            attrs: { title: t('Copy client link'), 'aria-label': t('Copy client link') },
           }, [icon('copy')]),
         ]),
         el('div', { class: 'session-actions' }, [
@@ -463,13 +489,15 @@ export function mountStation(root: HTMLElement): () => void {
             href: '#',
             target: '_blank',
             rel: 'noopener',
-          }, ['Test client']),
-          el('button', { id: 'btn-end', class: 'btn btn-danger btn-sm', type: 'button' }, ['End session']),
+          }, [t('Test client')]),
+          el('button', { id: 'btn-end', class: 'btn btn-danger btn-sm', type: 'button' }, [
+            t('End session'),
+          ]),
         ]),
         el('details', { class: 'link-settings' }, [
-          el('summary', {}, ['Link settings']),
+          el('summary', {}, [t('Link settings')]),
           el('label', { class: 'field' }, [
-            el('span', { text: 'Public base URL' }),
+            el('span', {}, [t('Public base URL')]),
             el('input', {
               id: 'link-base',
               type: 'url',
@@ -479,15 +507,22 @@ export function mountStation(root: HTMLElement): () => void {
             }),
           ]),
           el('p', { class: 'hint' }, [
-            'Leave empty to use this page’s origin. Set it if you are configuring the station from localhost but phones use your Cloudflare hostname.',
+            t(
+              'Leave empty to use this page’s origin. Set it if you are configuring the station from localhost but phones use your Cloudflare hostname.',
+            ),
           ]),
-          el('button', { id: 'btn-save-base', class: 'btn btn-ghost btn-sm', type: 'button' }, ['Apply base URL']),
+          el('button', { id: 'btn-save-base', class: 'btn btn-ghost btn-sm', type: 'button' }, [
+            t('Apply base URL'),
+          ]),
         ]),
-        el('div', { class: 'session-state-box' }, [
+        el('div', {
+          class: 'session-state-box',
+          attrs: { role: 'status', 'aria-live': 'polite' },
+        }, [
           el('span', { id: 'session-dot', class: 'dot dot-amber' }),
           el('div', {}, [
-            el('strong', { id: 'session-state' }, ['Connecting…']),
-            el('span', { id: 'session-detail' }, ['Preparing the signaling room.']),
+            el('strong', { id: 'session-state' }, [t('Connecting…')]),
+            el('span', { id: 'session-detail' }, [t('Preparing the signaling room.')]),
           ]),
         ]),
       ]),
@@ -495,61 +530,119 @@ export function mountStation(root: HTMLElement): () => void {
   }
 
   function buildRadioPanel(): HTMLElement {
+    const highpass = rangeField({
+      id: 'input-highpass',
+      outputId: 'input-highpass-out',
+      label: t('High-pass'),
+      value: inputFilters.highpassHz,
+      display: formatHz(inputFilters.highpassHz),
+      min: INPUT_FILTER_LIMITS.highpassMin,
+      max: INPUT_FILTER_LIMITS.highpassMax,
+      step: 5,
+    });
+    const lowpass = rangeField({
+      id: 'input-lowpass',
+      outputId: 'input-lowpass-out',
+      label: t('Low-pass'),
+      value: inputFilters.lowpassHz,
+      display: formatHz(inputFilters.lowpassHz),
+      min: INPUT_FILTER_LIMITS.lowpassMin,
+      max: INPUT_FILTER_LIMITS.lowpassMax,
+      step: 100,
+    });
+    const threshold = rangeField({
+      id: 'threshold',
+      labelId: 'threshold-label',
+      outputId: 'threshold-out',
+      label: t('Open above noise'),
+      value: squelchSettings.autoThresholdDb,
+      display: `+${squelchSettings.autoThresholdDb} dB`,
+      min: 0,
+      max: 18,
+      step: 0.5,
+    });
+    const attack = rangeField({
+      id: 'gate-attack',
+      outputId: 'attack-out',
+      label: t('Gate attack'),
+      value: squelchSettings.attackMs,
+      display: `${squelchSettings.attackMs} ms`,
+      min: ATTACK_MS_MIN,
+      max: ATTACK_MS_MAX,
+      step: 1,
+    });
+    const release = rangeField({
+      id: 'gate-release',
+      outputId: 'release-out',
+      label: t('Gate release'),
+      value: squelchSettings.releaseMs,
+      display: `${squelchSettings.releaseMs} ms`,
+      min: RELEASE_MS_MIN,
+      max: RELEASE_MS_MAX,
+      step: 5,
+    });
+    const flatness = rangeField({
+      id: 'flatness-relearn',
+      labelId: 'flatness-label',
+      outputId: 'flatness-out',
+      label: t('Relearn while noise-like'),
+      value: Math.round(squelchSettings.flatnessRelearn * 100),
+      display:
+        squelchSettings.flatnessRelearn > 0
+          ? `${Math.round(squelchSettings.flatnessRelearn * 100)}%`
+          : t('off'),
+      min: 0,
+      max: 100,
+      step: 5,
+    });
+
     return el('section', { class: 'panel radio-panel' }, [
       el('div', { class: 'panel-head' }, [
         el('div', {}, [
-          el('p', { class: 'panel-kicker', text: 'INPUT / OUTPUT' }),
-          el('h2', {}, ['Radio audio']),
+          el('p', { class: 'panel-kicker', text: t('AUDIO') }),
+          el('h2', {}, [t('Radio audio')]),
         ]),
         el('span', { id: 'audio-badge', class: 'badge badge-neutral' }, [
           el('span', { class: 'badge-dot' }),
-          el('span', { class: 'badge-text', text: 'Stopped' }),
+          el('span', { class: 'badge-text', text: t('Stopped') }),
         ]),
       ]),
-      el('div', { class: 'field-stack' }, [
+      el('p', { class: 'panel-copy' }, [
+        t('Pick the receiver and transmitter interfaces, then tune what the client hears.'),
+      ]),
+      el('div', { class: 'field-stack radio-devices' }, [
         el('label', { class: 'field' }, [
-          el('span', {}, ['Radio input (RX)']),
+          el('span', {}, [t('Radio input (RX)')]),
           el('select', { id: 'input-select', disabled: true }, [
-            el('option', { value: '' }, ['Start station to list devices']),
+            el('option', { value: '' }, [t('Start station to list devices')]),
           ]),
         ]),
         el('label', { class: 'field' }, [
-          el('span', {}, ['Radio output (TX)']),
+          el('span', {}, [t('Radio output (TX)')]),
           el('select', { id: 'output-select', disabled: true }, [
-            el('option', { value: '' }, ['Start station to list devices']),
+            el('option', { value: '' }, [t('Start station to list devices')]),
           ]),
         ]),
       ]),
       el('div', { class: 'meter-block' }, [
         el('div', { class: 'meter-head' }, [
-          el('span', {}, ['Receiver input']),
+          el('span', {}, [t('Receiver input')]),
           el('span', { id: 'input-db', class: 'mono' }, ['—']),
         ]),
         el('div', { class: 'meter' }, [el('div', { id: 'input-fill', class: 'meter-fill fill-teal' })]),
       ]),
       el('div', { class: 'squelch-box filter-box' }, [
         el('div', { class: 'row-between' }, [
-          el('span', { class: 'field-label' }, ['Receiver filter']),
-          el('span', { id: 'filter-summary', class: 'mono filter-summary' }, ['100 Hz – 3.5 kHz']),
-        ]),
-        el('div', { class: 'squelch-grid' }, [
-          el('label', { class: 'field threshold-field' }, [
-            el('span', {}, ['High-pass']),
-            el('div', { class: 'range-row' }, [
-              el('input', { id: 'input-highpass', type: 'range', min: '20', max: '500', step: '5', value: '100' }),
-              el('output', { id: 'input-highpass-out' }, ['100 Hz']),
-            ]),
-          ]),
-          el('label', { class: 'field threshold-field' }, [
-            el('span', {}, ['Low-pass']),
-            el('div', { class: 'range-row' }, [
-              el('input', { id: 'input-lowpass', type: 'range', min: '1000', max: '12000', step: '100', value: '3500' }),
-              el('output', { id: 'input-lowpass-out' }, ['3.5 kHz']),
-            ]),
+          el('span', { class: 'field-label' }, [t('Receiver filter')]),
+          el('span', { id: 'filter-summary', class: 'mono filter-summary' }, [
+            `${formatHz(inputFilters.highpassHz)} – ${formatHz(inputFilters.lowpassHz)}`,
           ]),
         ]),
+        el('div', { class: 'range-grid' }, [highpass.field, lowpass.field]),
         el('p', { class: 'hint' }, [
-          'Band-pass applied to the receiver audio before squelch and encoding. 12 kHz is full bandwidth at the 24 kHz voice rate; tighten it to reject hiss.',
+          t(
+            'Band-pass applied to the receiver audio before squelch and encoding. 12 kHz is full bandwidth at the 24 kHz voice rate; tighten it to reject hiss.',
+          ),
         ]),
       ]),
       el('div', { class: 'squelch-box' }, [
@@ -557,7 +650,7 @@ export function mountStation(root: HTMLElement): () => void {
           el('label', { class: 'switch' }, [
             el('input', { id: 'squelch-enabled', type: 'checkbox', checked: true }),
             el('span', { class: 'switch-track' }),
-            el('span', {}, ['Noise squelch']),
+            el('span', {}, [t('Noise squelch')]),
           ]),
           el('span', { id: 'squelch-pill', class: 'badge badge-neutral' }, [
             el('span', { class: 'badge-dot' }),
@@ -566,122 +659,101 @@ export function mountStation(root: HTMLElement): () => void {
         ]),
         el('div', { class: 'squelch-grid' }, [
           el('label', { class: 'field' }, [
-            el('span', {}, ['Mode']),
+            el('span', {}, [t('Mode')]),
             el('select', { id: 'squelch-mode' }, [
-              el('option', { value: 'auto' }, ['Auto — track noise']),
-              el('option', { value: 'manual' }, ['Manual — fixed level']),
-              el('option', { value: 'inverse' }, ['Inverse — receive below level']),
+              el('option', { value: 'auto' }, [t('Auto — track noise')]),
+              el('option', { value: 'manual' }, [t('Manual — fixed level')]),
+              el('option', { value: 'inverse' }, [t('Inverse — below level')]),
             ]),
           ]),
-          el('label', { class: 'field threshold-field' }, [
-            el('span', { id: 'threshold-label' }, ['Open above noise']),
-            el('div', { class: 'range-row' }, [
-              el('input', { id: 'threshold', type: 'range', min: '0', max: '18', step: '0.5', value: '3' }),
-              el('output', { id: 'threshold-out' }, ['+3 dB']),
-            ]),
-          ]),
+          threshold.field,
         ]),
-        el('div', { id: 'squelch-relearn-grid', class: 'squelch-grid squelch-relearn-grid' }, [
-          el('label', { class: 'field' }, [
-            el('span', {}, ['Relearn floor']),
-            el('select', { id: 'relearn-seconds' }, [
-              el('option', { value: '0' }, ['Off — drift only']),
-              el('option', { value: '0.25' }, ['Every 0.25 s']),
-              el('option', { value: '0.5' }, ['Every 0.5 s']),
-              el('option', { value: '1' }, ['Every 1 s']),
-              el('option', { value: '2' }, ['Every 2 s']),
-              el('option', { value: '5' }, ['Every 5 s']),
-              el('option', { value: '10' }, ['Every 10 s']),
-              el('option', { value: '30' }, ['Every 30 s']),
-              el('option', { value: '60' }, ['Every 60 s']),
+        el('details', { class: 'advanced-block' }, [
+          el('summary', {}, [t('Detection and timing')]),
+          el('div', { id: 'squelch-relearn-grid', class: 'range-grid' }, [
+            el('label', { class: 'field' }, [
+              el('span', {}, [t('Relearn floor')]),
+              el('select', { id: 'relearn-seconds' }, [
+                el('option', { value: '0' }, [t('Off — drift only')]),
+                el('option', { value: '0.25' }, [t('Every 0.25 s')]),
+                el('option', { value: '0.5' }, [t('Every 0.5 s')]),
+                el('option', { value: '1' }, [t('Every 1 s')]),
+                el('option', { value: '2' }, [t('Every 2 s')]),
+                el('option', { value: '5' }, [t('Every 5 s')]),
+                el('option', { value: '10' }, [t('Every 10 s')]),
+                el('option', { value: '30' }, [t('Every 30 s')]),
+                el('option', { value: '60' }, [t('Every 60 s')]),
+              ]),
+            ]),
+            flatness.field,
+          ]),
+          el('div', { class: 'range-grid' }, [
+            el('div', { id: 'ptt-hold-row', class: 'field' }, [
+              el('span', {}, [t('Hold floor after PTT')]),
+              el(
+                'select',
+                { id: 'ptt-hold', attrs: { 'aria-label': t('Hold noise floor after PTT') } },
+                PTT_HOLD_OPTIONS.map((seconds) =>
+                  el('option', { value: String(seconds) }, [
+                    seconds === 0 ? t('Off') : `${seconds} s`,
+                  ]),
+                ),
+              ),
+            ]),
+            el('div', { class: 'field' }, [
+              el('span', {}, [t('Squelch look-ahead')]),
+              el(
+                'select',
+                { id: 'lookahead', attrs: { 'aria-label': t('Squelch look-ahead in milliseconds') } },
+                LOOKAHEAD_OPTIONS_MS.map((ms) =>
+                  el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
+                ),
+              ),
             ]),
           ]),
-          el('label', { class: 'field threshold-field' }, [
-            el('span', { id: 'flatness-label' }, ['Relearn while noise-like']),
-            el('div', { class: 'range-row' }, [
-              el('input', { id: 'flatness-relearn', type: 'range', min: '0', max: '100', step: '5', value: '45' }),
-              el('output', { id: 'flatness-out' }, ['off']),
-            ]),
-          ]),
-        ]),
-        el('div', { id: 'ptt-hold-row', class: 'row-between squelch-hold-row' }, [
-          el('span', { class: 'field-label' }, ['Hold floor after PTT']),
-          el(
-            'select',
-            { id: 'ptt-hold', attrs: { 'aria-label': 'Hold noise floor after PTT' } },
-            PTT_HOLD_OPTIONS.map((seconds) =>
-              el('option', { value: String(seconds) }, [seconds === 0 ? 'Off' : `${seconds} s`]),
-            ),
-          ),
-        ]),
-        el('div', { class: 'row-between squelch-hold-row' }, [
-          el('span', { class: 'field-label' }, ['Squelch look-ahead']),
-          el(
-            'select',
-            { id: 'lookahead', attrs: { 'aria-label': 'Squelch look-ahead in milliseconds' } },
-            LOOKAHEAD_OPTIONS_MS.map((ms) =>
-              el('option', { value: String(ms) }, [ms === 0 ? 'Off' : `${ms} ms`]),
-            ),
-          ),
-        ]),
-        el('div', { class: 'squelch-grid timing-grid' }, [
-          el('label', { class: 'field threshold-field' }, [
-            el('span', {}, ['Gate attack']),
-            el('div', { class: 'range-row' }, [
-              el('input', {
-                id: 'gate-attack',
-                type: 'range',
-                min: String(ATTACK_MS_MIN),
-                max: String(ATTACK_MS_MAX),
-                step: '1',
-                value: String(DEFAULT_SQUELCH.attackMs),
-              }),
-              el('output', { id: 'attack-out' }, [`${DEFAULT_SQUELCH.attackMs} ms`]),
-            ]),
-          ]),
-          el('label', { class: 'field threshold-field' }, [
-            el('span', {}, ['Gate release']),
-            el('div', { class: 'range-row' }, [
-              el('input', {
-                id: 'gate-release',
-                type: 'range',
-                min: String(RELEASE_MS_MIN),
-                max: String(RELEASE_MS_MAX),
-                step: '5',
-                value: String(DEFAULT_SQUELCH.releaseMs),
-              }),
-              el('output', { id: 'release-out' }, [`${DEFAULT_SQUELCH.releaseMs} ms`]),
-            ]),
-          ]),
+          el('div', { class: 'range-grid' }, [attack.field, release.field]),
+          el('p', { id: 'squelch-hint', class: 'hint' }, [autoSquelchHint()]),
         ]),
         el('div', { class: 'meter meter-squelch' }, [
           el('div', { id: 'squelch-fill', class: 'meter-fill fill-green' }),
-          el('span', { id: 'floor-marker', class: 'meter-marker marker-floor', attrs: { title: 'Learned noise floor' } }),
-          el('span', { id: 'threshold-marker', class: 'meter-marker marker-threshold', attrs: { title: 'Squelch threshold' } }),
+          el('span', { id: 'floor-marker', class: 'meter-marker marker-floor', attrs: { title: t('Learned noise floor') } }),
+          el('span', { id: 'threshold-marker', class: 'meter-marker marker-threshold', attrs: { title: t('Squelch threshold') } }),
         ]),
         el('div', { class: 'meter-stats' }, [
-          el('span', { id: 'floor-stat' }, ['floor ', el('b', { id: 'floor-db' }, ['—'])]),
+          el('span', { id: 'floor-stat' }, [t('floor'), ' ', el('b', { id: 'floor-db' }, ['—'])]),
           el('span', {}, [
-            el('span', { id: 'snr-label' }, ['SNR ']),
+            el('span', { id: 'snr-label' }, [`${t('SNR')} `]),
             el('b', { id: 'snr-db' }, ['—']),
           ]),
-          el('span', {}, ['flatness ', el('b', { id: 'flatness' }, ['—'])]),
-          el('button', { id: 'btn-relearn', class: 'text-btn', type: 'button' }, ['Relearn floor']),
+          el('span', {}, [`${t('flatness')} `, el('b', { id: 'flatness' }, ['—'])]),
+          el('button', { id: 'btn-relearn', class: 'text-btn', type: 'button' }, [
+            t('Relearn floor'),
+          ]),
         ]),
-        el('p', { id: 'squelch-hint', class: 'hint' }, [AUTO_SQUELCH_HINT]),
+      ]),
+    ]);
+  }
+
+  function buildTxPanel(): HTMLElement {
+    return el('section', { class: 'panel tx-panel' }, [
+      el('div', { class: 'panel-head' }, [
+        el('div', {}, [
+          el('p', { class: 'panel-kicker', text: t('TRANSMIT PATH') }),
+          el('h2', {}, [t('Client audio')]),
+        ]),
       ]),
       el('div', { class: 'meter-block tx-meter' }, [
         el('div', { class: 'meter-head' }, [
-          el('span', {}, ['Client → radio TX']),
+          el('span', {}, [t('Client → radio TX')]),
           el('span', { id: 'tx-db', class: 'mono' }, ['—']),
         ]),
         el('div', { class: 'meter' }, [el('div', { id: 'tx-fill', class: 'meter-fill fill-amber' })]),
         el('div', { class: 'meter-stats' }, [
-          el('span', {}, ['latency ', el('b', { id: 'tx-latency' }, ['—'])]),
+          el('span', {}, [`${t('latency')} `, el('b', { id: 'tx-latency' }, ['—'])]),
         ]),
       ]),
       el('label', { class: 'field bitrate-field' }, [
-        el('span', {}, ['Voice bitrate']),
+        el('span', {}, [t('Voice bitrate')]),
         el('select', { id: 'bitrate-select' }, OPUS_BITRATE_OPTIONS_KBPS.map((kbps) =>
           el('option', { value: String(kbps) }, [`${kbps} kbps`]),
         )),
@@ -689,9 +761,11 @@ export function mountStation(root: HTMLElement): () => void {
       el('label', { class: 'switch monitor-switch' }, [
         el('input', { id: 'monitor', type: 'checkbox' }),
         el('span', { class: 'switch-track' }),
-        el('span', {}, ['Monitor receiver on local speakers']),
+        el('span', {}, [t('Monitor receiver on local speakers')]),
       ]),
-      el('p', { class: 'hint' }, ['Use headphones when monitoring; speakers near the radio can feed back.']),
+      el('p', { class: 'hint' }, [
+        t('Use headphones when monitoring; speakers near the radio can feed back.'),
+      ]),
     ]);
   }
 
@@ -699,30 +773,42 @@ export function mountStation(root: HTMLElement): () => void {
     return el('section', { class: 'panel ptt-panel' }, [
       el('div', { class: 'panel-head' }, [
         el('div', {}, [
-          el('p', { class: 'panel-kicker', text: 'SERIAL CONTROL' }),
-          el('h2', {}, ['PTT']),
+          el('p', { class: 'panel-kicker', text: t('SERIAL CONTROL') }),
+          el('h2', {}, [t('PTT')]),
         ]),
         el('span', { id: 'serial-badge', class: 'badge badge-neutral' }, [
           el('span', { class: 'badge-dot' }),
-          el('span', { class: 'badge-text', text: 'Off' }),
+          el('span', { class: 'badge-text', text: t('Off') }),
+        ]),
+      ]),
+      el('div', {
+        class: 'ptt-status-box',
+        attrs: { role: 'status', 'aria-live': 'polite' },
+      }, [
+        el('span', { id: 'ptt-led', class: 'ptt-led' }),
+        el('div', { class: 'ptt-copy' }, [
+          el('strong', { id: 'ptt-title' }, [t('PTT unavailable')]),
+          el('span', { id: 'ptt-sub' }, [t('Connect serial PTT to enable the radio key.')]),
         ]),
       ]),
       el('button', { id: 'btn-serial', class: 'btn btn-primary btn-block', type: 'button' }, [
-        'Connect serial PTT',
+        t('Connect serial PTT'),
       ]),
-      el('button', { id: 'btn-change-port', class: 'text-btn center', type: 'button' }, ['Choose another port']),
+      el('button', { id: 'btn-change-port', class: 'text-btn center', type: 'button' }, [
+        t('Choose another port'),
+      ]),
       el('p', { id: 'serial-info', class: 'hint' }, [
-        'RTS/DTR keying only — no CAT, no Hamlib, no data commands.',
+        t('RTS/DTR keying only — no CAT, no Hamlib, no data commands.'),
       ]),
       el('details', { class: 'serial-settings' }, [
-        el('summary', {}, ['Serial settings']),
+        el('summary', {}, [t('Serial settings')]),
         el('div', { class: 'field-stack' }, [
           el('label', { class: 'field' }, [
-            el('span', {}, ['Baud rate']),
+            el('span', {}, [t('Baud rate')]),
             el('input', { id: 'baud', type: 'number', min: '300', max: '921600', step: '300', value: '9600' }),
           ]),
           el('div', { class: 'field' }, [
-            el('span', {}, ['Control lines']),
+            el('span', {}, [t('Control lines')]),
             el('div', { class: 'check-row' }, [
               el('label', { class: 'check' }, [
                 el('input', { id: 'line-rts', type: 'checkbox', checked: true }),
@@ -734,37 +820,34 @@ export function mountStation(root: HTMLElement): () => void {
               ]),
               el('label', { class: 'check' }, [
                 el('input', { id: 'invert', type: 'checkbox' }),
-                el('span', {}, ['Active low (invert)']),
+                el('span', {}, [t('Active low (invert)')]),
               ]),
             ]),
-            el('p', { class: 'hint' }, ['Disconnect serial PTT to change these settings.']),
+            el('p', { class: 'hint' }, [t('Disconnect serial PTT to change these settings.')]),
           ]),
         ]),
       ]),
-      el('div', { class: 'ptt-status-box' }, [
-        el('span', { id: 'ptt-led', class: 'ptt-led' }),
-        el('div', { class: 'ptt-copy' }, [
-          el('strong', { id: 'ptt-title' }, ['PTT unavailable']),
-          el('span', { id: 'ptt-sub' }, ['Connect serial PTT to enable the radio key.']),
-        ]),
-      ]),
       el('button', { id: 'btn-test-ptt', class: 'btn btn-hold', type: 'button', disabled: true }, [
-        'Hold to test PTT',
+        t('Hold to test PTT'),
       ]),
       el('p', { class: 'hint' }, [
-        'Keys the selected control lines only while held. Disabled while a client is connected; the 3-minute TX watchdog protects the radio.',
+        t(
+          'Keys the selected control lines only while held. Disabled while a client is connected; the 3-minute TX watchdog protects the radio.',
+        ),
       ]),
       el('div', { class: 'safety-note' }, [
         icon('alert'),
         el('p', {}, [
-          'Use a proper PTT interface or opto-isolation. Do not wire a radio PTT line directly to a USB serial adapter.',
+          t(
+            'Use a proper PTT interface or opto-isolation. Do not wire a radio PTT line directly to a USB serial adapter.',
+          ),
         ]),
       ]),
     ]);
   }
 
   function stationName(): string {
-    return ui.stationName.value.trim() || 'My Station';
+    return ui.stationName.value.trim() || t('My Station');
   }
 
   function publicBase(): string {
@@ -779,7 +862,7 @@ export function mountStation(root: HTMLElement): () => void {
     const local = isLocalHostname() && !storedBase;
     ui.linkWarning.hidden = !local;
     ui.linkWarning.textContent = local
-      ? 'This link points to a local address. Set a public base URL below or open the station via your HTTPS hostname so phones can reach it.'
+      ? t('This link points to a local address. Set a public base URL below or open the station via your HTTPS hostname so phones can reach it.')
       : '';
   }
 
@@ -801,7 +884,7 @@ export function mountStation(root: HTMLElement): () => void {
       await renderQr(ui.qrCanvas, url);
       if (generation !== qrGeneration) return;
     } catch {
-      toast('Could not render the QR code. Use the link instead.', 'error');
+      toast(t('Could not render the QR code. Use the link instead.'), 'error');
     }
   }
 
@@ -823,11 +906,13 @@ export function mountStation(root: HTMLElement): () => void {
     ui.threshold.disabled = !squelchSettings.enabled;
     ui.squelchMode.disabled = !squelchSettings.enabled;
     ui.thresholdLabel.textContent = isAuto
-      ? 'Open above noise'
+      ? t('Open above noise')
       : isInverse
-        ? 'Receive below level'
-        : 'Open above level';
-    ui.thresholdOut.textContent = isAuto ? `+${value} dB` : `${value} dBFS`;
+        ? t('Receive below level')
+        : t('Open above level');
+    ui.thresholdOut.textContent = isAuto
+      ? `+${formatDecimal(value, 1)} dB`
+      : `${formatDecimal(value, 1)} dBFS`;
 
     // The learned floor, relearning and the PTT hold only exist for the
     // noise-floor detectors; inverse mode is a bare level comparison.
@@ -836,8 +921,8 @@ export function mountStation(root: HTMLElement): () => void {
     ui.floorStat.hidden = isInverse;
     ui.floorMarker.hidden = isInverse;
     ui.relearnButton.hidden = isInverse;
-    ui.snrLabel.textContent = isInverse ? 'below thr ' : 'SNR ';
-    ui.squelchHint.textContent = isInverse ? INVERSE_SQUELCH_HINT : AUTO_SQUELCH_HINT;
+    ui.snrLabel.textContent = isInverse ? `${t('below thr')} ` : `${t('SNR')} `;
+    ui.squelchHint.textContent = isInverse ? inverseSquelchHint() : autoSquelchHint();
 
     ui.attack.value = String(squelchSettings.attackMs);
     ui.attackOut.textContent = `${squelchSettings.attackMs} ms`;
@@ -846,6 +931,9 @@ export function mountStation(root: HTMLElement): () => void {
     ui.releaseOut.textContent = `${squelchSettings.releaseMs} ms`;
     ui.release.disabled = !squelchSettings.enabled;
     applyRelearnControls();
+    for (const input of [ui.threshold, ui.attack, ui.release, ui.flatnessRelearn]) {
+      syncRangeFill(input);
+    }
     updateThresholdMarker();
   }
 
@@ -875,6 +963,8 @@ export function mountStation(root: HTMLElement): () => void {
     ui.inputHighpassOut.textContent = formatHz(inputFilters.highpassHz);
     ui.inputLowpassOut.textContent = formatHz(inputFilters.lowpassHz);
     ui.filterSummary.textContent = `${formatHz(inputFilters.highpassHz)} – ${formatHz(inputFilters.lowpassHz)}`;
+    syncRangeFill(ui.inputHighpass);
+    syncRangeFill(ui.inputLowpass);
   }
 
   function applyInputFilterChange(): void {
@@ -974,7 +1064,7 @@ export function mountStation(root: HTMLElement): () => void {
   }
 
   function updateAudioUi(): void {
-    setBadge(ui.audioBadge, audio.isRunning ? 'Live' : 'Stopped', audio.isRunning ? 'live' : 'neutral');
+    setBadge(ui.audioBadge, audio.isRunning ? t('Live') : t('Stopped'), audio.isRunning ? 'live' : 'neutral');
     ui.inputSelect.disabled = !audio.isRunning;
     ui.outputSelect.disabled = !playback.isReady;
   }
@@ -992,7 +1082,7 @@ export function mountStation(root: HTMLElement): () => void {
       select.replaceChildren(el('option', { value: '' }, [fallbackLabel]));
       devices.forEach((device, index) => {
         const option = el('option', { value: device.deviceId }, [
-          device.label || `Device ${index + 1}`,
+          device.label || t('Device {n}', { n: index + 1 }),
         ]);
         select.append(option);
       });
@@ -1001,8 +1091,8 @@ export function mountStation(root: HTMLElement): () => void {
       return select.value;
     };
 
-    const inputValue = fill(ui.inputSelect, inputs, storedInput || audio.inputId, 'System default input');
-    const outputValue = fill(ui.outputSelect, outputs, storedOutput, 'System default output');
+    const inputValue = fill(ui.inputSelect, inputs, storedInput || audio.inputId, t('System default input'));
+    const outputValue = fill(ui.outputSelect, outputs, storedOutput, t('System default output'));
 
     if (inputValue && inputValue !== storedInput) {
       storedInput = inputValue;
@@ -1023,12 +1113,14 @@ export function mountStation(root: HTMLElement): () => void {
     saveSquelch();
 
     if (!window.isSecureContext) {
-      showStartError('Audio and Web Serial require HTTPS (or localhost). Open the station through your Cloudflare hostname.');
+      showStartError(
+        t('Audio and Web Serial require HTTPS (or localhost). Open the station through your Cloudflare hostname.'),
+      );
       return;
     }
 
     ui.startButton.disabled = true;
-    ui.startButton.textContent = 'Starting…';
+    ui.startButton.textContent = t('Starting…');
 
     let inputId = ui.inputSelect.value || storedInput;
     let outputId = ui.outputSelect.value || storedOutput;
@@ -1038,14 +1130,14 @@ export function mountStation(root: HTMLElement): () => void {
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       if (inputId && !devices.some((device) => device.kind === 'audioinput' && device.deviceId === inputId)) {
-        toast('Saved radio input is unavailable; using the system default.', 'info');
+        toast(t('Saved radio input is unavailable; using the system default.'), 'info');
         inputId = '';
         storedInput = '';
         saveSetting('station.inputId', '');
         ui.inputSelect.value = '';
       }
       if (outputId && !devices.some((device) => device.kind === 'audiooutput' && device.deviceId === outputId)) {
-        toast('Saved radio output is unavailable; using the system default.', 'info');
+        toast(t('Saved radio output is unavailable; using the system default.'), 'info');
         outputId = '';
         storedOutput = '';
         saveSetting('station.outputId', '');
@@ -1063,7 +1155,7 @@ export function mountStation(root: HTMLElement): () => void {
         audio.start(inputId, squelchSettings, inputFilters),
         playback.prepare(outputId),
       ]);
-      if (!track) throw new Error('No outbound radio audio track was created.');
+      if (!track) throw new Error(t('No outbound radio audio track was created.'));
 
       sessionActive = true;
       ending = false;
@@ -1074,12 +1166,16 @@ export function mountStation(root: HTMLElement): () => void {
       ui.sessionIdle.hidden = true;
       ui.sessionLive.hidden = false;
       ui.stationName.disabled = true;
-      setBadge(ui.sessionBadge, 'Live', 'live');
-      ui.startButton.textContent = 'Start station';
+      setBadge(ui.sessionBadge, t('Live'), 'live');
+      ui.startButton.textContent = t('Start station');
       updateAudioUi();
       void refreshDevices();
       await updateLink();
-      setSessionState('Connecting…', 'linking', 'Registering the room with the signaling server.');
+      setSessionState(
+        t('Connecting…'),
+        'linking',
+        t('Registering the room with the signaling server.'),
+      );
       openSignaling();
     } catch (error) {
       audio.stop();
@@ -1087,8 +1183,8 @@ export function mountStation(root: HTMLElement): () => void {
       sessionActive = false;
       room = null;
       ui.startButton.disabled = false;
-      ui.startButton.textContent = 'Start station';
-      showStartError(friendlyMediaError(error, 'radio audio devices'));
+      ui.startButton.textContent = t('Start station');
+      showStartError(friendlyMediaError(error, t('radio audio devices')));
       updateAudioUi();
     }
   }
@@ -1109,7 +1205,11 @@ export function mountStation(root: HTMLElement): () => void {
       },
       onError: () => {
         if (!sessionActive || signaling !== client) return;
-        setSessionState('Signaling error', 'warn', 'Retrying the connection to the room.');
+        setSessionState(
+          t('Signaling error'),
+          'warn',
+          t('Retrying the connection to the room.'),
+        );
       },
     });
     signaling = client;
@@ -1122,7 +1222,7 @@ export function mountStation(root: HTMLElement): () => void {
       })
       .catch(() => {
         if (!sessionActive || signaling !== client) return;
-        setSessionState('Signaling unavailable', 'warn', 'Retrying in a moment.');
+        setSessionState(t('Signaling unavailable'), 'warn', t('Retrying in a moment.'));
         scheduleReconnect();
       });
   }
@@ -1136,7 +1236,11 @@ export function mountStation(root: HTMLElement): () => void {
     testPtt = false;
     stopVad();
     void syncKeying();
-    setSessionState('Signaling lost', 'warn', 'Reconnecting the room; the client will retry automatically.');
+    setSessionState(
+      t('Signaling lost'),
+      'warn',
+      t('Reconnecting the room; the client will retry automatically.'),
+    );
     scheduleReconnect();
   }
 
@@ -1155,7 +1259,7 @@ export function mountStation(root: HTMLElement): () => void {
       case 'hosted':
         reconnectDelay = 1000;
         if (peers.size === 0) {
-          setSessionState('Waiting for a client', 'idle', 'Share the QR or link. The room is live.');
+          setSessionState(t('Waiting for a client'), 'idle', t('Share the QR or link. The room is live.'));
         }
         break;
       case 'peer-joined':
@@ -1165,10 +1269,10 @@ export function mountStation(root: HTMLElement): () => void {
         void handlePeerSignal(message.from, message.data);
         break;
       case 'peer-left':
-        onGuestLeft(message.id, 'Client disconnected.');
+        onGuestLeft(message.id, t('Client disconnected.'));
         break;
       case 'error':
-        toast(message.message, 'error');
+        toast(t(message.message), 'error');
         if (message.code === 'room-taken') {
           scheduleReconnect();
         }
@@ -1189,15 +1293,15 @@ export function mountStation(root: HTMLElement): () => void {
   }
 
   function peerLabel(): string {
-    return peers.size === 1 ? '1 client connected' : `${peers.size} clients connected`;
+    return plural(peers.size, '1 client connected', '{n} clients connected');
   }
 
   function updateSessionForPeers(): void {
     if (!sessionActive) return;
     if (peers.size === 0) {
-      setSessionState('Waiting for a client', 'idle', 'Share the QR or link. The room is live.');
+      setSessionState(t('Waiting for a client'), 'idle', t('Share the QR or link. The room is live.'));
     } else {
-      setSessionState(peerLabel(), 'live', 'PTT is available to the connected clients.');
+      setSessionState(peerLabel(), 'live', t('PTT is available to the connected clients.'));
     }
   }
 
@@ -1215,7 +1319,7 @@ export function mountStation(root: HTMLElement): () => void {
     try {
       playback.attach(entry.roomStream);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Could not play the client audio.', 'error');
+      toast(error instanceof Error ? error.message : t('Could not play the client audio.'), 'error');
     }
   }
 
@@ -1225,7 +1329,7 @@ export function mountStation(root: HTMLElement): () => void {
 
     const mix = audio.createClientMix();
     if (!mix) {
-      toast('Radio audio is not running.', 'error');
+      toast(t('Radio audio is not running.'), 'error');
       return;
     }
 
@@ -1275,7 +1379,7 @@ export function mountStation(root: HTMLElement): () => void {
       await link.startAsHost(mix.track);
     } catch (error) {
       if (peers.get(id) === entry) closePeer(id);
-      toast(error instanceof Error ? error.message : 'WebRTC setup failed.', 'error');
+      toast(error instanceof Error ? error.message : t('WebRTC setup failed.'), 'error');
     }
     updateTestButton();
     updateSessionForPeers();
@@ -1319,7 +1423,7 @@ export function mountStation(root: HTMLElement): () => void {
       entry.lossTimer = null;
       if (peers.get(entry.id) !== entry || !sessionActive) return;
       if (entry.link.connectionState === 'connected') return;
-      onGuestLeft(entry.id, 'Client connection lost.');
+      onGuestLeft(entry.id, t('Client connection lost.'));
     }, delay);
   }
 
@@ -1366,7 +1470,7 @@ export function mountStation(root: HTMLElement): () => void {
       void syncKeying();
     }
     updatePttUi();
-    if (peers.size === 0) setSessionState('Waiting for a client', 'idle', detail);
+    if (peers.size === 0) setSessionState(t('Waiting for a client'), 'idle', detail);
     else setSessionState(peerLabel(), 'live', detail);
   }
 
@@ -1385,7 +1489,7 @@ export function mountStation(root: HTMLElement): () => void {
     });
     channel.addEventListener('close', () => {
       if (peers.get(entry.id) !== entry) return;
-      onGuestLeft(entry.id, 'Client disconnected.');
+      onGuestLeft(entry.id, t('Client disconnected.'));
     });
     channel.addEventListener('error', () => undefined);
   }
@@ -1414,7 +1518,7 @@ export function mountStation(root: HTMLElement): () => void {
           t: 'ptt-ack',
           on: true,
           ok: false,
-          error: 'Another client is transmitting.',
+          error: t('Another client is transmitting.'),
         });
         return;
       }
@@ -1423,7 +1527,7 @@ export function mountStation(root: HTMLElement): () => void {
           t: 'ptt-ack',
           on: true,
           ok: false,
-          error: 'Serial PTT is not connected on the station.',
+          error: t('Serial PTT is not connected on the station.'),
         });
         queueStatus();
         return;
@@ -1522,7 +1626,7 @@ export function mountStation(root: HTMLElement): () => void {
           playback.setKeyed(false);
           audio.setKeyed(false);
           audio.setStreamMuted(false);
-          toast(error instanceof Error ? error.message : 'Serial PTT failed.', 'error');
+          toast(error instanceof Error ? error.message : t('Serial PTT failed.'), 'error');
           void serial.key(false).catch(() => undefined);
         }
         // `want` covers the forced press as well as the stream-held tail; using
@@ -1554,7 +1658,7 @@ export function mountStation(root: HTMLElement): () => void {
       stopVad();
       void syncKeying().then(() => {
         if (talker) sendTo(talker, { t: 'ptt-ack', on: false, ok: true, timedOut: true });
-        toast('TX time limit reached — PTT released.', 'info');
+        toast(t('TX time limit reached — PTT released.'), 'info');
       });
     }, MAX_TX_MS);
   }
@@ -1571,20 +1675,21 @@ export function mountStation(root: HTMLElement): () => void {
     const connected = serial.isOpen && serialReady;
     ui.pttLed.className = `ptt-led ${keyed ? 'is-keyed' : connected ? 'is-ready' : 'is-off'}`;
     if (keyed) {
-      ui.pttTitle.textContent = 'Transmitting';
+      ui.pttTitle.textContent = t('Transmitting');
       ui.pttSub.textContent = remotePtt
-        ? 'Radio keyed from the client.'
+        ? t('Radio keyed from the client.')
         : streamKeyed
-          ? 'Holding key: client audio still arriving.'
-          : 'Radio keyed by local test.';
+          ? t('Holding key: client audio still arriving.')
+          : t('Radio keyed by local test.');
     } else if (connected) {
-      ui.pttTitle.textContent = 'Standby';
-      ui.pttSub.textContent = peers.size > 0
-        ? `${peerLabel()}. PTT available.`
-        : 'Serial PTT ready. Waiting for a client.';
+      ui.pttTitle.textContent = t('Standby');
+      ui.pttSub.textContent =
+        peers.size > 0
+          ? t('{clients}. PTT available.', { clients: peerLabel() })
+          : t('Serial PTT ready. Waiting for a client.');
     } else {
-      ui.pttTitle.textContent = 'PTT unavailable';
-      ui.pttSub.textContent = 'Connect serial PTT to enable the radio key.';
+      ui.pttTitle.textContent = t('PTT unavailable');
+      ui.pttSub.textContent = t('Connect serial PTT to enable the radio key.');
     }
   }
 
@@ -1592,7 +1697,7 @@ export function mountStation(root: HTMLElement): () => void {
     const clientLinked = peers.size > 0;
     const enabled = serial.isOpen && serialReady && !clientLinked && !ending;
     ui.testButton.disabled = !enabled;
-    ui.testButton.textContent = clientLinked ? 'PTT controlled by client' : 'Hold to test PTT';
+    ui.testButton.textContent = clientLinked ? t('PTT controlled by client') : t('Hold to test PTT');
   }
 
   function updateSerialUi(): void {
@@ -1602,7 +1707,7 @@ export function mountStation(root: HTMLElement): () => void {
       connected ? (serialReady ? (serial.isKeyed ? 'Keyed' : 'Ready') : 'Error') : 'Off',
       connected ? (serialReady ? 'live' : 'error') : 'neutral',
     );
-    ui.serialButton.textContent = connected ? 'Disconnect serial PTT' : 'Connect serial PTT';
+    ui.serialButton.textContent = connected ? t('Disconnect serial PTT') : t('Connect serial PTT');
     ui.serialButton.disabled = !SerialPtt.supported;
     ui.baud.disabled = connected;
     ui.lineRts.disabled = connected;
@@ -1614,7 +1719,7 @@ export function mountStation(root: HTMLElement): () => void {
         serial.currentSettings.rts ? 'RTS' : ''
       }${serial.currentSettings.rts && serial.currentSettings.dtr ? ' + ' : ''}${
         serial.currentSettings.dtr ? 'DTR' : ''
-      }${serial.currentSettings.invert ? ' · active low' : ''}`;
+      }${serial.currentSettings.invert ? ` · ${t('active low')}` : ''}`;
     }
     updateTestButton();
     updatePttUi();
@@ -1624,24 +1729,25 @@ export function mountStation(root: HTMLElement): () => void {
     serialReady = status.state === 'connected';
     if (status.state === 'connecting') {
       ui.serialButton.disabled = true;
-      ui.serialButton.textContent = 'Connecting…';
-      setBadge(ui.serialBadge, 'Opening', 'warn');
-      ui.serialInfo.textContent = 'Opening the selected serial port…';
+      ui.serialButton.textContent = t('Connecting…');
+      setBadge(ui.serialBadge, t('Opening'), 'warn');
+      ui.serialInfo.textContent = t('Opening the selected serial port…');
     } else if (status.state === 'connected') {
       ui.serialButton.disabled = false;
-      if (status.portLabel) ui.serialInfo.textContent = `${status.portLabel} connected.`;
+      if (status.portLabel) {
+        ui.serialInfo.textContent = t('{port} connected.', { port: status.portLabel });
+      }
       updateSerialUi();
     } else if (status.state === 'error') {
       serialReady = false;
       ui.serialButton.disabled = false;
-      setBadge(ui.serialBadge, 'Error', 'error');
-      ui.serialInfo.textContent = status.error || 'Serial PTT error.';
+      setBadge(ui.serialBadge, t('Error'), 'error');
+      ui.serialInfo.textContent = status.error || t('Serial PTT error.');
       if (status.error) toast(status.error, 'error');
       updateSerialUi();
     } else {
-      setBadge(ui.serialBadge, 'Off', 'neutral');
-      ui.serialInfo.textContent =
-        'RTS/DTR keying only — no CAT, no Hamlib, no data commands.';
+      setBadge(ui.serialBadge, t('Off'), 'neutral');
+      ui.serialInfo.textContent = t('RTS/DTR keying only — no CAT, no Hamlib, no data commands.');
       updateSerialUi();
     }
 
@@ -1672,7 +1778,7 @@ export function mountStation(root: HTMLElement): () => void {
 
   function validateSerialSettings(settings: SerialSettings): boolean {
     if (!settings.rts && !settings.dtr) {
-      toast('Select at least one control line (RTS or DTR).', 'error');
+      toast(t('Select at least one control line (RTS or DTR).'), 'error');
       return false;
     }
     ui.baud.value = String(settings.baudRate);
@@ -1688,7 +1794,7 @@ export function mountStation(root: HTMLElement): () => void {
     try {
       serial.updateSettings(next);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Could not update serial settings.', 'error');
+      toast(error instanceof Error ? error.message : t('Could not update serial settings.'), 'error');
       return;
     }
 
@@ -1696,7 +1802,7 @@ export function mountStation(root: HTMLElement): () => void {
     try {
       await serial.connect(preferPicker);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not connect serial PTT.';
+      const message = error instanceof Error ? error.message : t('Could not connect serial PTT.');
       if (!/cancel|No port selected/i.test(message)) toast(message, 'error');
       ui.serialButton.disabled = false;
       updateSerialUi();
@@ -1803,11 +1909,10 @@ export function mountStation(root: HTMLElement): () => void {
     ui.sessionLive.hidden = true;
     ui.stationName.disabled = false;
     ui.startButton.disabled = false;
-    ui.startButton.textContent = 'Start station';
-    setBadge(ui.sessionBadge, 'Off air', 'neutral');
-    setSessionState('Waiting for a client', 'idle', 'Share the QR or link. The room is live.');
-    ui.squelchPill.className = 'badge badge-neutral';
-    ui.squelchPill.innerHTML = '<span class="badge-dot"></span><span class="badge-text">—</span>';
+    ui.startButton.textContent = t('Start station');
+    setBadge(ui.sessionBadge, t('Off air'), 'neutral');
+    setSessionState(t('Waiting for a client'), 'idle', t('Share the QR or link. The room is live.'));
+    setBadge(ui.squelchPill, '—', 'neutral');
     ui.inputFill.style.width = '0%';
     ui.squelchFill.style.width = '0%';
     ui.txFill.style.width = '0%';
@@ -1843,7 +1948,7 @@ export function mountStation(root: HTMLElement): () => void {
     if (!ui.linkBase.value.trim()) return;
     const normalized = normalizeBaseUrl(ui.linkBase.value);
     if (!normalized) {
-      toast('Enter an http(s) base URL, or leave it empty for this origin.', 'error');
+      toast(t('Enter an http(s) base URL, or leave it empty for this origin.'), 'error');
       ui.linkBase.value = storedBase;
     }
   });
@@ -1855,7 +1960,7 @@ export function mountStation(root: HTMLElement): () => void {
     } else {
       const normalized = normalizeBaseUrl(raw);
       if (!normalized) {
-        toast('Enter a valid http(s) base URL.', 'error');
+        toast(t('Enter a valid http(s) base URL.'), 'error');
         return;
       }
       storedBase = normalized;
@@ -1863,7 +1968,7 @@ export function mountStation(root: HTMLElement): () => void {
       saveSetting('station.baseUrl', normalized);
     }
     void updateLink();
-    toast('Link base updated.', 'success');
+    toast(t('Link base updated.'), 'success');
   });
 
   ui.inputHighpass.addEventListener('input', () => {
@@ -1892,7 +1997,9 @@ export function mountStation(root: HTMLElement): () => void {
     else if (squelchSettings.mode === 'inverse') squelchSettings.inverseThresholdDb = value;
     else squelchSettings.manualThresholdDb = value;
     ui.thresholdOut.textContent =
-      squelchSettings.mode === 'auto' ? `+${value} dB` : `${value} dBFS`;
+      squelchSettings.mode === 'auto'
+        ? `+${formatDecimal(value, 1)} dB`
+        : `${formatDecimal(value, 1)} dBFS`;
     handleSquelchChanged();
   });
   ui.attack.addEventListener('input', () => {
@@ -1907,7 +2014,7 @@ export function mountStation(root: HTMLElement): () => void {
   });
   ui.relearnButton.addEventListener('click', () => {
     audio.relearnFloor();
-    toast('Relearning the noise floor from the current input.', 'info');
+    toast(t('Relearning the noise floor from the current input.'), 'info');
   });
   ui.relearnSeconds.addEventListener('change', () => {
     squelchSettings.relearnSeconds = Number(ui.relearnSeconds.value) || 0;
@@ -1937,15 +2044,15 @@ export function mountStation(root: HTMLElement): () => void {
     if (!audio.isRunning) return;
     void audio
       .setInput(storedInput)
-      .then(() => toast('Radio input switched.', 'success'))
-      .catch((error) => toast(friendlyMediaError(error, 'radio input'), 'error'));
+      .then(() => toast(t('Radio input switched.'), 'success'))
+      .catch((error) => toast(friendlyMediaError(error, t('radio input')), 'error'));
   });
   ui.outputSelect.addEventListener('change', () => {
     storedOutput = ui.outputSelect.value;
     saveSetting('station.outputId', storedOutput);
     if (!playback.isReady) return;
     void playback.setOutputDevice(storedOutput).then((ok) => {
-      if (!ok) toast('Could not route the radio output to that device.', 'error');
+      if (!ok) toast(t('Could not route the radio output to that device.'), 'error');
     });
   });
   ui.monitor.addEventListener('change', () => {
@@ -1958,7 +2065,7 @@ export function mountStation(root: HTMLElement): () => void {
   ui.bitrateSelect.addEventListener('change', () => {
     const kbps = setOpusBitrateKbps(Number(ui.bitrateSelect.value));
     ui.bitrateSelect.value = String(kbps);
-    toast(`Station bitrate capped at ${kbps} kbps; applies to the next client connection.`, 'info');
+    toast(t('Station bitrate capped at {kbps} kbps; applies to the next client connection.', { kbps }), 'info');
   });
 
   ui.serialButton.addEventListener('click', () => void toggleSerial());

@@ -5,6 +5,7 @@ import {
   type SquelchSettings,
   type SquelchSnapshot,
 } from './squelch';
+import { t } from '../i18n';
 import { RemoteAudioPrimer } from './remote-audio';
 import { VOICE_SAMPLE_RATE, createVoiceAudioContext } from './context';
 
@@ -54,23 +55,23 @@ const TX_PREROLL_S = 0.12;
  */
 const DEFAULT_LOOKAHEAD_MS = 80;
 
-export function friendlyMediaError(error: unknown, what = 'audio device'): string {
+export function friendlyMediaError(error: unknown, what = t('audio device')): string {
   if (error instanceof DOMException) {
     switch (error.name) {
       case 'NotAllowedError':
-        return `Permission to use the ${what} was denied. Allow microphone access and try again.`;
+        return t('Permission to use {what} was denied. Allow access and try again.', { what });
       case 'NotFoundError':
       case 'OverconstrainedError':
-        return `The selected ${what} was not found. Pick another device.`;
+        return t('{what} was not found. Pick another device.', { what });
       case 'NotReadableError':
-        return `The ${what} is busy or unavailable in another application.`;
+        return t('{what} is busy or unavailable in another application.', { what });
       case 'SecurityError':
-        return 'Audio access needs a secure context (HTTPS or localhost).';
+        return t('Audio access needs a secure context (HTTPS or localhost).');
       default:
-        return `${what} error: ${error.message || error.name}`;
+        return t('{what} error: {detail}', { what, detail: error.message || error.name });
     }
   }
-  return error instanceof Error ? error.message : `Could not access the ${what}.`;
+  return error instanceof Error ? error.message : t('Could not access {what}.', { what });
 }
 
 async function listAudioDevices(): Promise<{ inputs: MediaDeviceInfo[]; outputs: MediaDeviceInfo[] }> {
@@ -223,7 +224,7 @@ export class StationInput {
   }
 
   async setInput(deviceId: string): Promise<void> {
-    if (!this.ctx) throw new Error('Start the station before changing inputs.');
+    if (!this.ctx) throw new Error(t('Start the station before changing inputs.'));
     const stream = await this.openStream(deviceId);
     const source = this.ctx.createMediaStreamSource(stream);
     source.connect(this.highpass!);
@@ -389,7 +390,7 @@ export class StationInput {
 
   private async openStream(deviceId: string): Promise<MediaStream> {
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('Audio input is not supported in this browser.');
+      throw new Error(t('Audio input is not supported in this browser.'));
     }
     const audio: MediaTrackConstraints = {
       echoCancellation: false,

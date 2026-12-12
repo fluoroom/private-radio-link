@@ -1,4 +1,5 @@
 import './styles.css';
+import { initI18n } from './lib/i18n';
 import { initTheme } from './lib/theme';
 import { parseRoute } from './lib/router';
 import { toast } from './lib/toast';
@@ -8,6 +9,7 @@ import { mountStation } from './pages/station';
 import { mountClient } from './pages/client';
 
 function boot(): void {
+  initI18n();
   initTheme();
   const root = document.getElementById('app');
   if (!root) throw new Error('Missing #app root.');

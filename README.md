@@ -6,10 +6,12 @@ EchoLink, but one station, one link, a small room, no accounts, and no audio tou
 - **Station mode** runs on a desktop browser next to the radio. It keys PTT over a
   USB serial interface (DTR/RTS only), takes audio from the receiver/discriminator,
   and feeds the client's voice into the radio's TX input.
-- **Client mode** is a tidy mobile screen with a big push-to-talk button, volume,
-  mic gain, filter presets, and noise reduction. Open it from a QR code.
+- **Client mode** is a tidy mobile-first screen with a big push-to-talk button,
+  volume and mic gain. Open it from a QR code.
 - **Theme:** follows the OS/browser by default, with explicit **Auto / Dark / Light**
   choices on every screen.
+- **Language:** Spanish when the browser prefers Spanish, English otherwise
+  (`?lang=es` / `?lang=en` forces one). Every screen, status, error and toast is localized.
 - **Audio is peer-to-peer WebRTC.** The Node process only serves the app and relays
   signaling. There is no audio proxying/recording on your server. An optional TURN
   server can relay media when direct P2P fails, but that is not this app server.
@@ -139,6 +141,19 @@ starts.
 The top bar has a three-way **Auto / Dark / Light** theme control. Auto follows the
 OS/browser and updates live when the system theme changes.
 
+### Language and layout
+
+The interface is responsive from a 360 px phone to a wide desktop. Controls use a
+fixed-width value readout above a full-width slider, so changing `3 ms` to `25 ms`
+(or `75` to `100`) never resizes the track under your finger. Touch targets are at
+least 44 px, and the station console becomes a three-column layout on desktop
+(session · radio audio · PTT/transmit path) and a single column on narrow screens.
+
+Spanish is selected automatically when `navigator.languages` starts with `es`;
+everything else gets English. Use `?lang=es` or `?lang=en` to force a language, for
+example when sharing a station link. The choice also sets `<html lang>` and the page
+title/description.
+
 ### Receiver band-pass
 
 The radio input runs through a two-pole high-pass and low-pass before the squelch
@@ -151,8 +166,8 @@ gate, the encoder and the local monitor:
 
 Both are live (no restart), persisted per station, and applied *before* the squelch
 detector, so the level meter and the learned floor reflect exactly what is sent. A
-**300 Hz / 3 kHz** setting matches the client's **Voice** preset and is a good
-starting point for speech; open the low-pass up for wideband or music sources.
+**300 Hz / 3 kHz** setting is a good speech starting point; open the low-pass up
+for wideband or music sources.
 
 ### Noise squelch for direct-discriminator audio
 
@@ -245,10 +260,10 @@ available or permission is denied, paste the full link instead. Opening the post
 1. Tap **Connect** (this is also the gesture browsers require for audio/mic).
 2. Allow microphone access.
 3. Hold the big button to talk, release to listen. The ring shows received audio
-   level; the button pulses while transmitting.
-4. Controls: **Volume**, **Mic gain**, **Filter** presets (Off/Voice/Narrow/CW), and
-   **NR**. Filter and NR shape the received radio audio; mic gain shapes your
-   transmitted voice.
+   level and turns red while transmitting.
+4. Controls are deliberately just **Volume** (received radio audio) and **Mic gain**
+   (your transmitted voice). The station already band-passes the receiver, so the
+   client has no voice-filter presets or noise reduction to configure.
 5. The settings gear lets you choose microphone/output devices, switch the theme,
    and see whether the media path is direct or relayed. Safari/iOS uses the system
    output route.
@@ -441,7 +456,7 @@ The station browser is the mixer for everyone in the room:
 
 ### Audio format
 
-The browser-side graph (station capture, band-pass, squelch, client filters) runs at
+The browser-side graph (station capture, band-pass, squelch, client gain/volume) runs at
 **24 kHz mono** — a 12 kHz Nyquist limit, which is 3× the ~3.5 kHz band the receiver
 filter actually passes. The WebRTC track is 24 kHz and the browser resamples it for
 the codec, but **Opus always uses a 48 kHz RTP clock** (`a=rtpmap:111

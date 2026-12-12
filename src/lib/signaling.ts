@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 export type ServerMessage =
   | { t: 'hosted'; room: string }
   | { t: 'joined'; name?: string; id?: string }
@@ -76,7 +78,7 @@ export class SignalClient {
       ws.addEventListener('error', (event) => {
         if (!settled) {
           settled = true;
-          reject(new Error('Could not reach the signaling server.'));
+          reject(new Error(t('Could not reach the signaling server.')));
         }
         this.handlers.onError?.(event);
       });
@@ -86,7 +88,7 @@ export class SignalClient {
         this.ws = null;
         if (!settled) {
           settled = true;
-          reject(new Error('Signaling connection closed.'));
+          reject(new Error(t('Signaling connection closed.')));
         } else if (!this.closedByUs) {
           this.handlers.onClose?.(event);
         }
@@ -112,7 +114,7 @@ export class SignalClient {
   }
 
   private send(message: unknown): void {
-    if (!this.isOpen) throw new Error('Signaling is not connected.');
+    if (!this.isOpen) throw new Error(t('Signaling is not connected.'));
     this.ws?.send(JSON.stringify(message));
   }
 

@@ -1,5 +1,6 @@
 import { el, must } from '../lib/dom';
 import { dbToPercent, formatDuration } from '../lib/format';
+import { t } from '../lib/i18n';
 import { icon } from '../lib/icons';
 import { clientPath } from '../lib/router';
 import { loadSetting, saveSetting } from '../lib/storage';
@@ -8,16 +9,9 @@ import { keepScreenAwake } from '../lib/wake-lock';
 import { cameraErrorMessage, startQrScanner, type QrScannerHandle } from '../lib/qr-scan';
 import { brand } from '../ui/chrome';
 import { themeSwitch } from '../ui/theme-switch';
-import {
-  ClientAudio,
-} from '../lib/audio/client-audio';
-import {
-  DEFAULT_FILTER,
-  DEFAULT_MIC_GAIN,
-  DEFAULT_VOLUME,
-  FILTER_PRESETS,
-  type FilterId,
-} from '../lib/audio/constants';
+import { initRangeFills, rangeField, syncRangeFill } from '../ui/controls';
+import { ClientAudio } from '../lib/audio/client-audio';
+import { DEFAULT_MIC_GAIN, DEFAULT_VOLUME } from '../lib/audio/constants';
 import { friendlyMediaError, listAudioDevices } from '../lib/audio/station-audio';
 import {
   OPUS_BITRATE_OPTIONS_KBPS,
@@ -59,7 +53,7 @@ function clampSetting(value: unknown, min: number, max: number, fallback: number
 }
 
 function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => void {
-  document.title = 'Client — Private Radio Link';
+  document.title = t('Client — Private Radio Link');
   document.body.className = 'page-client page-client-entry';
 
   const video = el('video', { id: 'scan-video', class: 'scan-video' });
@@ -67,10 +61,10 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
   video.setAttribute('playsinline', '');
   video.setAttribute('autoplay', '');
   const scanStatus = el('p', { id: 'scan-status', class: 'scan-status' }, [
-    'Point the camera at the QR on the station screen.',
+    t('Point the camera at the QR on the station screen.'),
   ]);
   const scanButton = el('button', { id: 'scan-start', class: 'btn btn-ghost', type: 'button' }, [
-    'Use camera',
+    t('Use camera'),
   ]);
   const scanCard = el('div', { id: 'scan-card', class: 'scan-card' }, [
     el('div', { class: 'scan-frame' }, [video, el('div', { class: 'scan-reticle' })]),
@@ -86,11 +80,16 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
     spellcheck: 'false',
     placeholder: 'https://radio.example.com/c/…',
     value: prefill,
+    attrs: { 'aria-label': t('Client link or room code') },
   });
-  const errorNode = el('p', { class: 'form-error', hidden: !error }, [error]);
+  const errorNode = el(
+    'p',
+    { class: 'form-error', hidden: !error, attrs: { role: 'alert' } },
+    [error],
+  );
   const form = el('form', { class: 'link-form' }, [
     input,
-    el('button', { class: 'btn btn-primary', type: 'submit' }, ['Open link']),
+    el('button', { class: 'btn btn-primary', type: 'submit' }, [t('Open link')]),
   ]);
 
   let scanner: QrScannerHandle | null = null;
@@ -103,7 +102,7 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
       window.location.href = clientPath(room);
       return;
     }
-    scanStatus.textContent = 'That QR is not a Private Radio Link link.';
+    scanStatus.textContent = t('That QR is not a Private Radio Link link.');
     retryTimer = window.setTimeout(() => {
       retryTimer = null;
       void startScan();
@@ -114,11 +113,11 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
     if (starting || scanner) return;
     starting = true;
     scanButton.disabled = true;
-    scanStatus.textContent = 'Starting the camera…';
+    scanStatus.textContent = t('Starting the camera…');
     try {
       scanner = await startQrScanner(video, handleScan);
       scanCard.classList.add('is-live');
-      scanStatus.textContent = 'Point the camera at the QR on the station screen.';
+      scanStatus.textContent = t('Point the camera at the QR on the station screen.');
       scanButton.hidden = true;
     } catch (cameraError) {
       scanStatus.textContent = cameraErrorMessage(cameraError);
@@ -135,7 +134,9 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
     event.preventDefault();
     const room = extractRoom(input.value);
     if (!room) {
-      errorNode.textContent = 'That does not look like a Private Radio Link client URL. Paste the full link or scan the QR.';
+      errorNode.textContent = t(
+        'That does not look like a Private Radio Link client URL. Paste the full link or scan the QR.',
+      );
       errorNode.hidden = false;
       input.focus();
       return;
@@ -148,25 +149,25 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
       brand(true),
       el('div', { class: 'topbar-right' }, [
         themeSwitch(),
-        el('a', { class: 'topbar-link', href: '/' }, ['Home']),
+        el('a', { class: 'topbar-link', href: '/' }, [t('Home')]),
       ]),
     ]),
     el('main', { class: 'join-main' }, [
       el('div', { class: 'join-card' }, [
         el('div', { class: 'join-mark' }, [icon('link')]),
-        el('p', { class: 'eyebrow', text: 'CLIENT MODE' }),
-        el('h1', {}, ['Scan the station QR']),
+        el('p', { class: 'eyebrow', text: t('CLIENT MODE') }),
+        el('h1', {}, [t('Scan the station QR')]),
         el('p', { class: 'join-copy' }, [
-          'Point the camera at the QR shown in Station mode. Links contain a private one-time room.',
+          t('Point the camera at the QR shown in Station mode. Links contain a private one-time room.'),
         ]),
         scanCard,
-        el('div', { class: 'scan-divider' }, [el('span', {}, ['or paste the link'])]),
+        el('div', { class: 'scan-divider' }, [el('span', {}, [t('or paste the link')])]),
         form,
         errorNode,
         el('p', { class: 'hint' }, [
-          'The phone needs HTTPS for camera and microphone access. Audio connects directly between browsers; this server only relays signaling.',
+          t('The phone needs HTTPS for camera and microphone access. Audio connects directly between browsers; this server only relays signaling.'),
         ]),
-        el('a', { class: 'text-link', href: '/' }, ['Back to mode chooser']),
+        el('a', { class: 'text-link', href: '/' }, [t('Back to mode chooser')]),
       ]),
     ]),
   ]);
@@ -187,21 +188,16 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
   if (!ROOM_RE.test(room)) {
     return renderLinkEntry(
       root,
-      'This client link is malformed or incomplete. Ask the station for a fresh QR code.',
+      t('This client link is malformed or incomplete. Ask the station for a fresh QR code.'),
       window.location.href,
     );
   }
 
-  document.title = 'Client — Private Radio Link';
+  document.title = t('Client — Private Radio Link');
   document.body.className = 'page-client';
 
   let volume = clampSetting(loadSetting<unknown>('client.volume', DEFAULT_VOLUME), 0, 100, DEFAULT_VOLUME);
   let micGain = clampSetting(loadSetting<unknown>('client.micGain', DEFAULT_MIC_GAIN), 0, 200, DEFAULT_MIC_GAIN);
-  const storedFilter = loadSetting<string>('client.filter', DEFAULT_FILTER);
-  let filter: FilterId = FILTER_PRESETS.some((preset) => preset.id === storedFilter)
-    ? (storedFilter as FilterId)
-    : DEFAULT_FILTER;
-  let nrEnabled = loadSetting<boolean>('client.nr', false);
   let micId = loadSetting<string>('client.micId', '');
   let outputId = loadSetting<string>('client.outputId', '');
 
@@ -263,8 +259,6 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     volumeOut: $<HTMLOutputElement>('#volume-out'),
     micGain: $<HTMLInputElement>('#mic-gain-slider'),
     micGainOut: $<HTMLOutputElement>('#mic-gain-out'),
-    filterChips: $<HTMLElement>('#filter-chips'),
-    nrToggle: $<HTMLInputElement>('#nr-toggle'),
     dialog: $<HTMLDialogElement>('#settings-dialog'),
     micSelect: $<HTMLSelectElement>('#mic-select'),
     outputSelect: $<HTMLSelectElement>('#output-select'),
@@ -276,32 +270,34 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     disconnectButton: $<HTMLButtonElement>('#disconnect-btn'),
   };
 
+  initRangeFills(page);
   const audio = new ClientAudio(handleRxLevel);
   audio.setVolume(volume);
   audio.setMicGain(micGain);
-  audio.setFilter(filter);
-  audio.setNrEnabled(nrEnabled);
 
   applyControlUi();
   updatePttUi();
   updateRadioUi();
-  setConnection('Not connected', 'idle');
-  renderFilterChips();
+  setConnection(t('Not connected'), 'idle');
   refreshDeviceSelects();
 
   function buildTopbar(): HTMLElement {
     return el('header', { class: 'client-topbar' }, [
       brand(true),
       el('div', { class: 'topbar-right' }, [
-        el('span', { id: 'connection-pill', class: 'connection-pill state-idle' }, [
+        el('span', {
+          id: 'connection-pill',
+          class: 'connection-pill state-idle',
+          attrs: { role: 'status', 'aria-live': 'polite' },
+        }, [
           el('span', { class: 'dot' }),
-          el('span', { id: 'connection-text' }, ['Not connected']),
+          el('span', { id: 'connection-text' }, [t('Not connected')]),
         ]),
         el('button', {
           id: 'settings-btn',
           class: 'icon-btn',
           type: 'button',
-          attrs: { 'aria-label': 'Audio settings', title: 'Audio settings' },
+          attrs: { 'aria-label': t('Audio settings'), title: t('Audio settings') },
           hidden: true,
         }, [icon('gear')]),
       ]),
@@ -312,22 +308,24 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     return el('main', { id: 'join-screen', class: 'join-main' }, [
       el('div', { class: 'join-card' }, [
         el('div', { class: 'join-mark' }, [icon('radio')]),
-        el('p', { class: 'eyebrow', text: 'PRIVATE RADIO LINK' }),
-        el('h1', { id: 'join-title' }, ['Connect to station']),
+        el('p', { class: 'eyebrow', text: t('PRIVATE RADIO LINK') }),
+        el('h1', { id: 'join-title' }, [t('Connect to station')]),
         el('p', { class: 'join-copy' }, [
-          'One private room, one station, peer-to-peer audio. Your microphone is requested when you connect and stays muted until you hold PTT.',
+          t('One private room, one station, peer-to-peer audio. Your microphone is requested when you connect and stays muted until you hold PTT.'),
         ]),
-        el('div', { class: 'join-room' }, [icon('link'), el('span', {}, ['Peer-to-peer audio · secret room link'])]),
+        el('div', { class: 'join-room' }, [icon('link'), el('span', {}, [t('Peer-to-peer audio · secret room link')])]),
         el('button', { id: 'connect-btn', class: 'btn btn-primary btn-block btn-lg', type: 'button' }, [
-          'Connect',
+          t('Connect'),
         ]),
-        el('p', { id: 'join-status', class: 'join-status' }, ['Tap connect to request microphone access.']),
-        el('p', { id: 'join-error', class: 'form-error', hidden: true }),
+        el('p', { id: 'join-status', class: 'join-status', attrs: { 'aria-live': 'polite' } }, [
+          t('Tap connect to request microphone access.'),
+        ]),
+        el('p', { id: 'join-error', class: 'form-error', hidden: true, attrs: { role: 'alert' } }),
         el('p', { class: 'hint join-hint' }, [
-          'Best in Chrome, Edge, Firefox or Safari over HTTPS. Headphones reduce acoustic feedback.',
+          t('Best in Chrome, Edge, Firefox or Safari over HTTPS. Headphones reduce acoustic feedback.'),
         ]),
         el('div', { class: 'theme-row' }, [
-          el('span', { class: 'theme-label' }, ['THEME']),
+          el('span', { class: 'theme-label' }, [t('THEME')]),
           themeSwitch(),
         ]),
       ]),
@@ -338,12 +336,14 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     return el('main', { id: 'control-screen', class: 'client-main', hidden: true }, [
       el('section', { class: 'station-strip' }, [
         el('div', { class: 'station-ident' }, [
-          el('p', { class: 'label', text: 'CONNECTED TO' }),
-          el('h1', { id: 'client-station-name' }, ['Station']),
+          el('p', { class: 'label', text: t('CONNECTED TO') }),
+          el('h1', { id: 'client-station-name' }, [t('Station')]),
           el('div', { class: 'radio-state' }, [
             el('span', { id: 'radio-dot', class: 'dot dot-muted' }),
-            el('span', { id: 'radio-label' }, ['Waiting for radio status…']),
-            el('span', { id: 'signal-chip', class: 'signal-chip', hidden: true }, ['SIGNAL']),
+            el('span', { id: 'radio-label', attrs: { 'aria-live': 'polite' } }, [
+              t('Waiting for radio status…'),
+            ]),
+            el('span', { id: 'signal-chip', class: 'signal-chip', hidden: true }, [t('SIGNAL')]),
           ]),
         ]),
         el('span', { id: 'conn-type', class: 'conn-type' }, ['—']),
@@ -356,59 +356,38 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
             class: 'ptt-button',
             type: 'button',
             disabled: true,
-            attrs: { 'aria-pressed': 'false' },
+            attrs: { 'aria-pressed': 'false', 'aria-describedby': 'ptt-hint' },
           }, [
             el('span', { class: 'ptt-icon' }, [icon('mic')]),
-            el('span', { id: 'ptt-label', class: 'ptt-label' }, ['Connect first']),
+            el('span', { id: 'ptt-label', class: 'ptt-label' }, [t('Connect first')]),
             el('span', { id: 'ptt-timer', class: 'ptt-timer', hidden: true }, ['0:00']),
           ]),
         ]),
-        el('p', { id: 'ptt-hint', class: 'ptt-hint' }, ['Connect to a station to start.']),
+        el('p', { id: 'ptt-hint', class: 'ptt-hint' }, [t('Connect to a station to start.')]),
       ]),
       el('section', { class: 'controls-card' }, [
-        el('div', { class: 'slider-row' }, [
-          el('div', { class: 'slider-head' }, [
-            el('span', { class: 'slider-name' }, [icon('volume'), 'Volume']),
-            el('output', { id: 'volume-out' }, ['75']),
-          ]),
-          el('input', {
-            id: 'volume-slider',
-            class: 'range',
-            type: 'range',
-            min: '0',
-            max: '100',
-            step: '1',
-            value: String(volume),
-            attrs: { 'aria-label': 'Receive volume' },
-          }),
-        ]),
-        el('div', { class: 'slider-row' }, [
-          el('div', { class: 'slider-head' }, [
-            el('span', { class: 'slider-name' }, [icon('slider'), 'Mic gain']),
-            el('output', { id: 'mic-gain-out' }, ['100%']),
-          ]),
-          el('input', {
-            id: 'mic-gain-slider',
-            class: 'range',
-            type: 'range',
-            min: '0',
-            max: '200',
-            step: '5',
-            value: String(micGain),
-            attrs: { 'aria-label': 'Microphone gain' },
-          }),
-        ]),
-        el('div', { class: 'filter-row' }, [
-          el('div', { class: 'filter-head' }, [
-            el('span', { class: 'slider-name' }, [icon('wave'), 'Filter']),
-          ]),
-          el('div', { id: 'filter-chips', class: 'filter-chips', attrs: { role: 'group', 'aria-label': 'Receive filter' } }),
-          el('label', { class: 'nr-switch', attrs: { title: 'Noise reduction expander' } }, [
-            el('input', { id: 'nr-toggle', type: 'checkbox', checked: nrEnabled }),
-            el('span', { class: 'nr-track' }),
-            el('span', { text: 'NR' }),
-          ]),
-        ]),
+        rangeField({
+          id: 'volume-slider',
+          outputId: 'volume-out',
+          label: t('Volume'),
+          iconName: 'volume',
+          value: volume,
+          display: String(volume),
+          min: 0,
+          max: 100,
+          step: 1,
+        }).field,
+        rangeField({
+          id: 'mic-gain-slider',
+          outputId: 'mic-gain-out',
+          label: t('Mic gain'),
+          iconName: 'slider',
+          value: micGain,
+          display: `${micGain}%`,
+          min: 0,
+          max: 200,
+          step: 5,
+        }).field,
       ]),
     ]);
   }
@@ -417,90 +396,55 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     return el('dialog', { id: 'settings-dialog', class: 'settings-dialog' }, [
       el('div', { class: 'dialog-head' }, [
         el('div', {}, [
-          el('p', { class: 'panel-kicker', text: 'AUDIO' }),
-          el('h2', {}, ['Client settings']),
+          el('p', { class: 'panel-kicker', text: t('AUDIO') }),
+          el('h2', {}, [t('Client settings')]),
         ]),
         el('button', {
           id: 'settings-close',
           class: 'icon-btn',
           type: 'button',
-          attrs: { 'aria-label': 'Close settings' },
+          attrs: { 'aria-label': t('Close settings') },
         }, [icon('x')]),
       ]),
       el('div', { class: 'dialog-body' }, [
         el('label', { class: 'field' }, [
-          el('span', {}, ['Microphone']),
-          el('select', { id: 'mic-select' }, [el('option', { value: '' }, ['System default'])]),
+          el('span', {}, [t('Microphone')]),
+          el('select', { id: 'mic-select' }, [el('option', { value: '' }, [t('System default')])]),
         ]),
         el('label', { class: 'field' }, [
-          el('span', {}, ['Speaker / headphones']),
-          el('select', { id: 'output-select' }, [el('option', { value: '' }, ['System default'])]),
+          el('span', {}, [t('Speaker / headphones')]),
+          el('select', { id: 'output-select' }, [el('option', { value: '' }, [t('System default')])]),
         ]),
         el('p', { id: 'output-note', class: 'hint', hidden: true }, [
-          'This browser does not support choosing an output device; audio uses the system route.',
+          t('This browser does not support choosing an output device; audio uses the system route.'),
         ]),
         el('label', { class: 'field' }, [
-          el('span', {}, ['Uplink bitrate']),
+          el('span', {}, [t('Uplink bitrate')]),
           el('select', { id: 'bitrate-select' }, OPUS_BITRATE_OPTIONS_KBPS.map((kbps) =>
             el('option', { value: String(kbps) }, [`${kbps} kbps`]),
           )),
         ]),
         el('p', { class: 'hint' }, [
-          'Opus bitrate cap for your microphone; it applies on the next connect. The stream clock stays 48 kHz.',
+          t('Opus bitrate cap for your microphone; it applies on the next connect. The stream clock stays 48 kHz.'),
         ]),
         el('div', { class: 'field theme-field' }, [
-          el('span', {}, ['Theme']),
+          el('span', {}, [t('Theme')]),
           themeSwitch(),
         ]),
         el('div', { class: 'settings-facts' }, [
-          el('div', {}, [el('span', { text: 'Station' }), el('strong', { id: 'dialog-station' }, ['—'])]),
-          el('div', {}, [el('span', { text: 'Media path' }), el('strong', { id: 'path-value' }, ['Checking…'])]),
-          el('div', {}, [el('span', { text: 'Server' }), el('strong', {}, ['Signaling only'])]),
+          el('div', {}, [el('span', { text: t('Station') }), el('strong', { id: 'dialog-station' }, ['—'])]),
+          el('div', {}, [el('span', { text: t('Media path') }), el('strong', { id: 'path-value' }, [t('Checking…')])]),
+          el('div', {}, [el('span', { text: t('Server') }), el('strong', {}, [t('Signaling only')])]),
         ]),
         el('p', { class: 'hint' }, [
-          'The microphone track is disabled whenever PTT is released. Filter and NR apply to received audio only.',
+          t('The microphone track is disabled whenever PTT is released.'),
         ]),
       ]),
       el('div', { class: 'dialog-actions' }, [
-        el('button', { id: 'disconnect-btn', class: 'btn btn-danger btn-sm', type: 'button' }, ['Disconnect']),
-        el('button', { class: 'btn btn-ghost btn-sm', type: 'button', attrs: { 'data-close': 'true' } }, ['Done']),
+        el('button', { id: 'disconnect-btn', class: 'btn btn-danger btn-sm', type: 'button' }, [t('Disconnect')]),
+        el('button', { class: 'btn btn-ghost btn-sm', type: 'button', attrs: { 'data-close': 'true' } }, [t('Done')]),
       ]),
     ]);
-  }
-
-  function renderFilterChips(): void {
-    ui.filterChips.replaceChildren(
-      ...FILTER_PRESETS.map((preset) => {
-        const button = el('button', {
-          class: `filter-chip${preset.id === filter ? ' is-active' : ''}`,
-          type: 'button',
-          attrs: {
-            'aria-pressed': String(preset.id === filter),
-            title: preset.hint,
-            'data-filter': preset.id,
-          },
-        }, [preset.label]);
-        button.addEventListener('click', () => setFilter(preset.id));
-        return button;
-      }),
-    );
-  }
-
-  function setFilter(next: FilterId): void {
-    filter = next;
-    audio.setFilter(next);
-    saveSetting('client.filter', next);
-    for (const chip of ui.filterChips.querySelectorAll<HTMLButtonElement>('.filter-chip')) {
-      const active = chip.dataset.filter === next;
-      chip.classList.toggle('is-active', active);
-      chip.setAttribute('aria-pressed', String(active));
-    }
-  }
-
-  function setNr(enabled: boolean): void {
-    nrEnabled = enabled;
-    audio.setNrEnabled(enabled);
-    saveSetting('client.nr', enabled);
   }
 
   function applyControlUi(): void {
@@ -508,17 +452,8 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     ui.volumeOut.textContent = String(volume);
     ui.micGain.value = String(micGain);
     ui.micGainOut.textContent = `${micGain}%`;
-    ui.nrToggle.checked = nrEnabled;
-    updateRange(ui.volume);
-    updateRange(ui.micGain);
-  }
-
-  function updateRange(input: HTMLInputElement): void {
-    const min = Number(input.min || 0);
-    const max = Number(input.max || 100);
-    const value = Number(input.value);
-    const percent = max > min ? ((value - min) / (max - min)) * 100 : 0;
-    input.style.setProperty('--range-fill', `${percent}%`);
+    syncRangeFill(ui.volume);
+    syncRangeFill(ui.micGain);
   }
 
   function setConnection(text: string, tone: 'idle' | 'warn' | 'live' | 'error'): void {
@@ -541,7 +476,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     ui.joinError.hidden = !message;
   }
 
-  function setConnectingButton(connecting: boolean, label = 'Connect'): void {
+  function setConnectingButton(connecting: boolean, label = t('Connect')): void {
     ui.connectButton.disabled = connecting;
     ui.connectButton.textContent = label;
   }
@@ -549,16 +484,16 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
   function updateRadioUi(): void {
     if (state !== 'live') {
       ui.radioDot.className = 'dot dot-muted';
-      ui.radioLabel.textContent = state === 'reconnecting' ? 'Reconnecting…' : 'Waiting for link…';
+      ui.radioLabel.textContent = state === 'reconnecting' ? t('Reconnecting…') : t('Waiting for link…');
       ui.signalChip.hidden = true;
       return;
     }
     if (serialReady) {
       ui.radioDot.className = `dot ${stationKeyed ? 'dot-red' : 'dot-green'}`;
-      ui.radioLabel.textContent = stationKeyed ? 'Radio transmitting' : 'Radio PTT ready';
+      ui.radioLabel.textContent = stationKeyed ? t('Radio transmitting') : t('Radio PTT ready');
     } else {
       ui.radioDot.className = 'dot dot-amber';
-      ui.radioLabel.textContent = 'Radio PTT offline';
+      ui.radioLabel.textContent = t('Radio PTT offline');
     }
     ui.signalChip.hidden = !squelchOpen;
   }
@@ -572,23 +507,23 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     ui.pttWrap.classList.toggle('is-ready', canTransmit && !transmitting);
 
     if (transmitting) {
-      ui.pttLabel.textContent = 'ON AIR';
-      ui.pttHint.textContent = 'Release to listen.';
+      ui.pttLabel.textContent = t('ON AIR');
+      ui.pttHint.textContent = t('Release to listen.');
     } else if (state === 'live' && !serialReady) {
-      ui.pttLabel.textContent = 'PTT offline';
-      ui.pttHint.textContent = 'The station has not connected its serial PTT yet. Ask the operator to connect it.';
+      ui.pttLabel.textContent = t('PTT offline');
+      ui.pttHint.textContent = t('The station has not connected its serial PTT yet. Ask the operator to connect it.');
     } else if (live) {
-      ui.pttLabel.textContent = 'Hold to talk';
-      ui.pttHint.textContent = 'Hold the button to transmit. Release to listen.';
+      ui.pttLabel.textContent = t('Hold to talk');
+      ui.pttHint.textContent = t('Hold the button to transmit. Release to listen.');
     } else if (state === 'reconnecting') {
-      ui.pttLabel.textContent = 'Reconnecting';
-      ui.pttHint.textContent = 'Trying to reach the station again…';
+      ui.pttLabel.textContent = t('Reconnecting');
+      ui.pttHint.textContent = t('Trying to reach the station again…');
     } else if (state === 'linking' || state === 'joining') {
-      ui.pttLabel.textContent = 'Linking…';
-      ui.pttHint.textContent = 'Negotiating peer-to-peer audio.';
+      ui.pttLabel.textContent = t('Linking…');
+      ui.pttHint.textContent = t('Negotiating peer-to-peer audio.');
     } else {
-      ui.pttLabel.textContent = 'Connect first';
-      ui.pttHint.textContent = 'Connect to a station to start.';
+      ui.pttLabel.textContent = t('Connect first');
+      ui.pttHint.textContent = t('Connect to a station to start.');
     }
   }
 
@@ -608,17 +543,19 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       select.replaceChildren(el('option', { value: '' }, [fallback]));
       for (const [index, device] of devices.entries()) {
         select.append(
-          el('option', { value: device.deviceId }, [device.label || `Device ${index + 1}`]),
+          el('option', { value: device.deviceId }, [
+            device.label || t('Device {n}', { n: index + 1 }),
+          ]),
         );
       }
       select.value = devices.some((device) => device.deviceId === selected) ? selected : '';
     };
 
-    fill(ui.micSelect, inputs, micId, 'System default microphone');
+    fill(ui.micSelect, inputs, micId, t('System default microphone'));
     const supportsOutput = audio.supportsOutputSelection;
     ui.outputSelect.disabled = !supportsOutput;
     ui.outputNote.hidden = supportsOutput;
-    fill(ui.outputSelect, outputs, outputId, 'System default output');
+    fill(ui.outputSelect, outputs, outputId, t('System default output'));
     if (!supportsOutput) ui.outputSelect.value = '';
   }
 
@@ -641,9 +578,9 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     reconnectAttempts = 0;
     showJoinError('');
     showJoinScreen(true);
-    setConnectingButton(true, 'Connecting…');
-    setJoinStatus('Requesting microphone access…');
-    setConnection('Connecting', 'warn');
+    setConnectingButton(true, t('Connecting…'));
+    setJoinStatus(t('Requesting microphone access…'));
+    setConnection(t('Connecting'), 'warn');
 
     try {
       if (!audio.isRunning) {
@@ -657,21 +594,19 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         await audio.start(micId, outputId);
         audio.setVolume(volume);
         audio.setMicGain(micGain);
-        audio.setFilter(filter);
-        audio.setNrEnabled(nrEnabled);
         audio.setTransmitting(false);
       }
       state = 'joining';
-      setJoinStatus('Contacting the station…');
+      setJoinStatus(t('Contacting the station…'));
       await refreshDeviceSelects();
       openSignaling(false);
     } catch (error) {
       audio.stop();
       state = 'error';
-      setConnection('Offline', 'error');
+      setConnection(t('Offline'), 'error');
       setJoinStatus('');
-      setConnectingButton(false, 'Try again');
-      showJoinError(friendlyMediaError(error, 'microphone'));
+      setConnectingButton(false, t('Try again'));
+      showJoinError(friendlyMediaError(error, t('microphone')));
     }
   }
 
@@ -686,11 +621,11 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         if (signaling !== client || manualClose) return;
         signaling = null;
         if (isReconnect || reconnectActive) {
-          beginReconnect('The signaling connection dropped.');
+          beginReconnect(t('The signaling connection dropped.'));
         } else if (state === 'joining' || state === 'idle') {
-          failInitial('Could not stay connected to the signaling server. Try again.');
+          failInitial(t('Could not stay connected to the signaling server. Try again.'));
         } else {
-          beginReconnect('The signaling connection dropped.');
+          beginReconnect(t('The signaling connection dropped.'));
         }
       },
       onError: () => undefined,
@@ -702,7 +637,9 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       .then(() => {
         if (signaling !== client || manualClose) return;
         client.sendJoin(room);
-        setJoinStatus(isReconnect ? 'Rejoining the room…' : 'Waiting for the station to start audio…');
+        setJoinStatus(
+          isReconnect ? t('Rejoining the room…') : t('Waiting for the station to start audio…'),
+        );
         if (state === 'joining') state = 'linking';
         startOfferTimer(isReconnect);
       })
@@ -710,9 +647,9 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         if (signaling !== client || manualClose) return;
         signaling = null;
         if (isReconnect || reconnectActive) {
-          beginReconnect('Could not reach the signaling server.');
+          beginReconnect(t('Could not reach the signaling server.'));
         } else {
-          failInitial('Could not reach the signaling server. Check the link and try again.');
+          failInitial(t('Could not reach the signaling server. Check the link and try again.'));
         }
       });
   }
@@ -727,7 +664,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
           ui.dialogStation.textContent = stationName;
         }
         if (state === 'joining') state = 'linking';
-        setJoinStatus('Linking peer-to-peer audio…');
+        setJoinStatus(t('Linking peer-to-peer audio…'));
         updatePttUi();
         startOfferTimer(isReconnect || reconnectActive);
         break;
@@ -736,7 +673,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         break;
       case 'host-left':
         if (state === 'live' || state === 'linking' || state === 'joining') {
-          beginReconnect('The station went offline.');
+          beginReconnect(t('The station went offline.'));
         }
         break;
       case 'peer-left':
@@ -744,16 +681,16 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       case 'error': {
         if (message.code === 'room-not-found') {
           if (reconnectActive) {
-            beginReconnect('The room is not available yet.');
+            beginReconnect(t('The room is not available yet.'));
           } else {
-            failInitial('This station link is offline or has expired. Ask the station for a fresh QR code.');
+            failInitial(t('This station link is offline or has expired. Ask the station for a fresh QR code.'));
           }
         } else if (message.code === 'room-busy') {
-          failInitial('Another client is already connected to this station.');
+          failInitial(t('Another client is already connected to this station.'));
         } else if (state === 'live' || state === 'linking' || reconnectActive) {
-          beginReconnect(message.message);
+          beginReconnect(t(message.message));
         } else {
-          failInitial(message.message);
+          failInitial(t(message.message));
         }
         break;
       }
@@ -784,13 +721,13 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     clearOfferTimer();
     const track = audio.track;
     if (!track || !audio.isRunning) {
-      failInitial('The microphone audio graph is not ready. Reconnect and try again.');
+      failInitial(t('The microphone audio graph is not ready. Reconnect and try again.'));
       return;
     }
 
     state = 'linking';
     updatePttUi();
-    setJoinStatus('Starting peer-to-peer audio…');
+    setJoinStatus(t('Starting peer-to-peer audio…'));
     closePeer();
 
     let iceServers: RTCIceServer[] = [];
@@ -815,7 +752,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         try {
           audio.attachRemote(stream);
         } catch (error) {
-          toast(error instanceof Error ? error.message : 'Could not play the station audio.', 'error');
+          toast(error instanceof Error ? error.message : t('Could not play the station audio.'), 'error');
         }
       },
       onDataChannel: (channel) => {
@@ -825,11 +762,11 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       onState: (connectionState) => {
         if (peer !== link) return;
         if (connectionState === 'failed') {
-          beginReconnect('Peer-to-peer audio failed.');
+          beginReconnect(t('Peer-to-peer audio failed.'));
         } else if (connectionState === 'disconnected') {
           window.setTimeout(() => {
             if (peer === link && state === 'live' && link.connectionState !== 'connected') {
-              beginReconnect('Peer-to-peer audio disconnected.');
+              beginReconnect(t('Peer-to-peer audio disconnected.'));
             }
           }, 2200);
         }
@@ -846,8 +783,8 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       }
     } catch (error) {
       if (peer === link) closePeer();
-      if (reconnectActive) beginReconnect('Could not establish peer-to-peer audio.');
-      else failInitial(error instanceof Error ? error.message : 'Could not establish peer-to-peer audio.');
+      if (reconnectActive) beginReconnect(t('Could not establish peer-to-peer audio.'));
+      else failInitial(error instanceof Error ? error.message : t('Could not establish peer-to-peer audio.'));
     }
   }
 
@@ -892,7 +829,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       updateRadioUi();
       updatePttUi();
       if (!serialReady && transmitting) {
-        stopTransmitting('The station PTT went offline; transmission released.');
+        stopTransmitting(t('The station PTT went offline; transmission released.'));
       }
       return;
     }
@@ -903,12 +840,12 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         if (message.ok === false) {
           stopTransmitting(
             typeof message.error === 'string'
-              ? message.error
-              : 'The station could not key the radio.',
+              ? t(message.error)
+              : t('The station could not key the radio.'),
           );
         }
       } else if (message.timedOut === true) {
-        stopTransmitting('The station released PTT: 3-minute time limit.');
+        stopTransmitting(t('The station released PTT: 3-minute time limit.'));
       }
     }
   }
@@ -928,15 +865,15 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     showJoinScreen(false);
     controlShown = true;
     ui.settingsButton.hidden = false;
-    setConnection('Linked', 'live');
-    setConnectingButton(false, 'Connect');
+    setConnection(t('Linked'), 'live');
+    setConnectingButton(false, t('Connect'));
     updateRadioUi();
     updatePttUi();
     audio.resume();
     sendData({ t: 'hello' });
     if (!releaseWake) releaseWake = keepScreenAwake();
     startPathPolling();
-    if (wasReconnect) toast('Reconnected to the station.', 'success');
+    if (wasReconnect) toast(t('Reconnected to the station.'), 'success');
   }
 
   function beginReconnect(reason: string): void {
@@ -961,12 +898,12 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       releaseWake();
       releaseWake = null;
     }
-    setConnection('Reconnecting', 'warn');
+    setConnection(t('Reconnecting'), 'warn');
     updateRadioUi();
     updatePttUi();
     if (!controlShown) {
       showJoinScreen(true);
-      setJoinStatus('Connection lost. Reconnecting…');
+      setJoinStatus(t('Connection lost. Reconnecting…'));
     }
     scheduleReconnect();
   }
@@ -977,11 +914,11 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     if (reconnectTimer !== null) return;
     reconnectAttempts += 1;
     if (reconnectAttempts > MAX_RECONNECT_ATTEMPTS) {
-      failInitial('Could not reconnect. The station may have ended the session. Ask for a fresh link.');
+      failInitial(t('Could not reconnect. The station may have ended the session. Ask for a fresh link.'));
       return;
     }
     const delay = Math.min(4000, 900 + reconnectAttempts * 300);
-    if (!controlShown) setJoinStatus(`Reconnecting… attempt ${reconnectAttempts}`);
+    if (!controlShown) setJoinStatus(t('Reconnecting… attempt {n}', { n: reconnectAttempts }));
     reconnectTimer = window.setTimeout(() => {
       reconnectTimer = null;
       if (manualClose || cleaned) return;
@@ -1005,8 +942,8 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     ui.settingsButton.hidden = true;
     if (ui.dialog.open) ui.dialog.close();
     showJoinScreen(true);
-    setConnectingButton(false, 'Try again');
-    setConnection('Offline', 'error');
+    setConnectingButton(false, t('Try again'));
+    setConnection(t('Offline'), 'error');
     setJoinStatus('');
     showJoinError(message);
     updateRadioUi();
@@ -1040,11 +977,11 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
   function startTransmitting(): void {
     if (transmitting) return;
     if (state !== 'live' || !serialReady || dataChannel?.readyState !== 'open') {
-      toast('The station radio is not ready for PTT.', 'error');
+      toast(t('The station radio is not ready for PTT.'), 'error');
       return;
     }
     if (!audio.isRunning) {
-      toast('Audio is not running. Reconnect and try again.', 'error');
+      toast(t('Audio is not running. Reconnect and try again.'), 'error');
       return;
     }
 
@@ -1067,7 +1004,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     clearAckTimer();
     txAckTimer = window.setTimeout(() => {
       txAckTimer = null;
-      if (transmitting) stopTransmitting('No PTT acknowledgement from the station; released.');
+      if (transmitting) stopTransmitting(t('No PTT acknowledgement from the station; released.'));
     }, PTT_ACK_TIMEOUT_MS);
     updatePttUi();
   }
@@ -1106,8 +1043,8 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     offerTimer = window.setTimeout(() => {
       offerTimer = null;
       if (state === 'live') return;
-      if (isReconnect || reconnectActive) beginReconnect('The station did not answer in time.');
-      else failInitial('The station did not start audio in time. Tap try again.');
+      if (isReconnect || reconnectActive) beginReconnect(t('The station did not answer in time.'));
+      else failInitial(t('The station did not start audio in time. Tap try again.'));
     }, OFFER_TIMEOUT_MS);
   }
 
@@ -1145,10 +1082,10 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         ui.connType.textContent = path === 'direct' ? 'P2P' : path === 'relay' ? 'TURN' : '—';
         ui.pathValue.textContent =
           path === 'direct'
-            ? 'Direct peer-to-peer'
+            ? t('Direct peer-to-peer')
             : path === 'relay'
-              ? 'Relayed via TURN'
-              : 'Checking…';
+              ? t('Relayed via TURN')
+              : t('Checking…');
       });
     };
     poll();
@@ -1161,7 +1098,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       pathTimer = null;
     }
     ui.connType.textContent = '—';
-    ui.pathValue.textContent = 'Checking…';
+    ui.pathValue.textContent = t('Checking…');
   }
 
   async function openSettings(): Promise<void> {
@@ -1187,9 +1124,9 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     if (ui.dialog.open) ui.dialog.close();
     showJoinScreen(true);
     showJoinError('');
-    setJoinStatus('Tap connect to request microphone access.');
-    setConnection('Not connected', 'idle');
-    setConnectingButton(false, 'Connect');
+    setJoinStatus(t('Tap connect to request microphone access.'));
+    setConnection(t('Not connected'), 'idle');
+    setConnectingButton(false, t('Connect'));
     updateRadioUi();
     updatePttUi();
   }
@@ -1213,24 +1150,21 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
   ui.volume.addEventListener('input', () => {
     volume = Number(ui.volume.value);
     ui.volumeOut.textContent = String(volume);
-    updateRange(ui.volume);
     audio.setVolume(volume);
     saveSetting('client.volume', volume);
   });
   ui.micGain.addEventListener('input', () => {
     micGain = Number(ui.micGain.value);
     ui.micGainOut.textContent = `${micGain}%`;
-    updateRange(ui.micGain);
     audio.setMicGain(micGain);
     saveSetting('client.micGain', micGain);
   });
-  ui.nrToggle.addEventListener('change', () => setNr(ui.nrToggle.checked));
 
   ui.bitrateSelect.value = String(getOpusBitrateKbps());
   ui.bitrateSelect.addEventListener('change', () => {
     const kbps = setOpusBitrateKbps(Number(ui.bitrateSelect.value));
     ui.bitrateSelect.value = String(kbps);
-    toast(`Uplink bitrate capped at ${kbps} kbps; applied on the next connect.`, 'info');
+    toast(t('Uplink bitrate capped at {kbps} kbps; applied on the next connect.', { kbps }), 'info');
   });
 
   ui.micSelect.addEventListener('change', () => {
@@ -1240,11 +1174,11 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       .then(() => {
         micId = next;
         saveSetting('client.micId', micId);
-        toast('Microphone switched.', 'success');
+        toast(t('Microphone switched.'), 'success');
       })
       .catch((error) => {
         ui.micSelect.value = micId;
-        toast(friendlyMediaError(error, 'microphone'), 'error');
+        toast(friendlyMediaError(error, t('microphone')), 'error');
       });
   });
 
@@ -1258,7 +1192,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         ui.outputNote.hidden = false;
       } else {
         ui.outputSelect.value = outputId;
-        toast('Could not switch the output device.', 'error');
+        toast(t('Could not switch the output device.'), 'error');
       }
     });
   });
@@ -1294,13 +1228,13 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
 
   const onVisibility = () => {
     if (document.visibilityState === 'hidden' && transmitting) {
-      stopTransmitting('Microphone released while the page was hidden.');
+      stopTransmitting(t('Microphone released while the page was hidden.'));
     } else if (document.visibilityState === 'visible') {
       audio.resume();
     }
   };
   const onWindowBlur = () => {
-    if (transmitting) stopTransmitting('Microphone released when the window lost focus.');
+    if (transmitting) stopTransmitting(t('Microphone released when the window lost focus.'));
   };
 
   const cleanup = () => {

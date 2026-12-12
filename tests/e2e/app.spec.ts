@@ -66,6 +66,63 @@ function collectErrors(page: Page, label: string): string[] {
   return errors;
 }
 
+test('Spanish browsers get the Spanish interface and lang attribute', async ({ browser }) => {
+  const context = await browser.newContext({
+    locale: 'es-AR',
+    viewport: { width: 390, height: 844 },
+    permissions: ['camera', 'microphone'],
+  });
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+  await expect(page.getByRole('heading', { name: /Tu radio/ })).toBeVisible();
+  await expect(page.getByText('Sin cuentas, sin nube')).toBeVisible();
+  await expect(page.getByText('Abrir estación')).toBeVisible();
+
+  await page.goto('/station');
+  await expect(page.getByRole('heading', { name: 'Sesión' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Audio de radio' })).toBeVisible();
+  await expect(page.locator('#filter-summary')).toContainText('3,5 kHz');
+  await page.screenshot({ path: 'test-results/station-spanish.png', fullPage: true });
+
+  await page.goto('/client');
+  await expect(page.getByRole('heading', { name: 'Escanea el QR de la estación' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Usar cámara' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/client-spanish.png', fullPage: true });
+
+  await page.goto('/?lang=en');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { name: /Your radio/ })).toBeVisible();
+
+  await page.setViewportSize({ width: 360, height: 640 });
+  for (const path of ['/', '/station', '/client']) {
+    await page.goto(path + '?lang=es');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow, `${path} overflows in Spanish at 360px`).toBeLessThanOrEqual(1);
+  }
+  await context.close();
+});
+
+test('no horizontal scroll at phone, tablet and desktop widths', async ({ page }) => {
+  for (const viewport of [
+    { width: 360, height: 640 },
+    { width: 390, height: 844 },
+    { width: 768, height: 1024 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const path of ['/', '/station', '/client']) {
+      await page.goto(path);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect(overflow, `${path} overflows at ${viewport.width}px`).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
 test('landing page presents both modes', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Your radio/ })).toBeVisible();
@@ -222,11 +279,23 @@ test('station and client connect, key serial PTT, and release safely', async ({ 
     .toBe(true);
   await expect(page.locator('#ptt-title')).toHaveText('Standby');
 
-  // Filter and NR controls are interactive.
-  await client.locator('.filter-chip[data-filter="cw"]').click();
-  await expect(client.locator('.filter-chip[data-filter="cw"]')).toHaveClass(/is-active/);
-  await client.locator('.nr-switch').click();
-  await expect(client.locator('#nr-toggle')).toBeChecked();
+  // Receive voice filters and NR are gone; the client only has the two
+  // level controls, and changing a value must not resize the slider track.
+  await expect(client.locator('.filter-chip')).toHaveCount(0);
+  await expect(client.locator('#nr-toggle')).toHaveCount(0);
+  await expect(client.locator('.controls-card .range-field')).toHaveCount(2);
+  const trackWidth = await client
+    .locator('#volume-slider')
+    .evaluate((element) => element.getBoundingClientRect().width);
+  await client.locator('#volume-slider').evaluate((element) => {
+    (element as HTMLInputElement).value = '100';
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(client.locator('#volume-out')).toHaveText('100');
+  const resizedWidth = await client
+    .locator('#volume-slider')
+    .evaluate((element) => element.getBoundingClientRect().width);
+  expect(Math.abs(resizedWidth - trackWidth)).toBeLessThan(0.5);
 
   // Settings sheet shows the live link path.
   await client.locator('#settings-btn').click();

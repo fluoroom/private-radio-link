@@ -1,4 +1,5 @@
 import { el } from '../lib/dom';
+import { t } from '../lib/i18n';
 import { icon } from '../lib/icons';
 
 export function brand(compact = false): HTMLAnchorElement {
@@ -6,7 +7,7 @@ export function brand(compact = false): HTMLAnchorElement {
     el('span', { class: 'brand-mark' }, [icon('radio')]),
     el('span', { class: 'brand-word' }, [
       el('strong', { text: 'Private Radio Link' }),
-      compact ? null : el('span', { text: 'station · client' }),
+      compact ? null : el('span', { text: t('station · client') }),
     ]),
   ]);
 }

@@ -1,4 +1,5 @@
 import jsQR from 'jsqr';
+import { t } from './i18n';
 
 export interface QrScannerHandle {
   stop(): void;
@@ -13,17 +14,17 @@ export function cameraErrorMessage(error: unknown): string {
     switch (error.name) {
       case 'NotAllowedError':
       case 'SecurityError':
-        return 'Camera permission was denied. Allow it in the browser, or paste the link below.';
+        return t('Camera permission was denied. Allow it in the browser, or paste the link below.');
       case 'NotFoundError':
       case 'OverconstrainedError':
-        return 'No camera found. Paste the link below instead.';
+        return t('No camera found. Paste the link below instead.');
       case 'NotReadableError':
-        return 'The camera is busy in another app. Close it, or paste the link below.';
+        return t('The camera is busy in another app. Close it, or paste the link below.');
       default:
-        return `Camera error: ${error.message || error.name}`;
+        return t('Camera error: {detail}', { detail: error.message || error.name });
     }
   }
-  return error instanceof Error ? error.message : 'Could not start the camera.';
+  return error instanceof Error ? error.message : t('Could not start the camera.');
 }
 
 /**
@@ -36,7 +37,7 @@ export async function startQrScanner(
   onResult: (text: string) => void,
 ): Promise<QrScannerHandle> {
   if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error('Camera access needs HTTPS (or localhost). Paste the link below.');
+    throw new Error(t('Camera access needs HTTPS (or localhost). Paste the link below.'));
   }
 
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -52,7 +53,7 @@ export async function startQrScanner(
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) {
     stream.getTracks().forEach((track) => track.stop());
-    throw new Error('Could not prepare the camera frame buffer.');
+    throw new Error(t('Could not prepare the camera frame buffer.'));
   }
 
   video.muted = true;

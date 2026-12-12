@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { getOpusBitrateKbps, tuneOpusSdp } from './audio/bitrate';
 
 const FALLBACK_ICE: RTCIceServer[] = [
@@ -104,7 +105,7 @@ export class PeerLink {
       type: offer.type,
       sdp: tuneOpusSdp(offer.sdp ?? '', getOpusBitrateKbps()),
     });
-    if (!this.pc.localDescription?.sdp) throw new Error('Could not create the WebRTC offer.');
+    if (!this.pc.localDescription?.sdp) throw new Error(t('Could not create the WebRTC offer.'));
     this.callbacks.onSignal({ kind: 'offer', sdp: this.pc.localDescription.sdp });
   }
 
@@ -132,7 +133,7 @@ export class PeerLink {
       type: answer.type,
       sdp: tuneOpusSdp(answer.sdp ?? '', getOpusBitrateKbps()),
     });
-    if (!this.pc.localDescription?.sdp) throw new Error('Could not create the WebRTC answer.');
+    if (!this.pc.localDescription?.sdp) throw new Error(t('Could not create the WebRTC answer.'));
     this.callbacks.onSignal({ kind: 'answer', sdp: this.pc.localDescription.sdp });
   }
 

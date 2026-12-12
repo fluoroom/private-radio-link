@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { loadSetting, saveSetting } from './storage';
 
 export interface SerialSettings {
@@ -136,7 +137,7 @@ export class SerialPtt {
   }
 
   updateSettings(settings: SerialSettings): void {
-    if (this.opened) throw new Error('Disconnect serial PTT before changing its settings.');
+    if (this.opened) throw new Error(t('Disconnect serial PTT before changing its settings.'));
     this.settings = { ...settings };
   }
 
@@ -152,10 +153,10 @@ export class SerialPtt {
 
   async connect(preferPicker = false): Promise<void> {
     const api = serialApi();
-    if (!api) throw new Error('Web Serial is not available in this browser.');
+    if (!api) throw new Error(t('Web Serial is not available in this browser.'));
     if (this.opened) return;
     if (!this.settings.rts && !this.settings.dtr) {
-      throw new Error('Select at least one control line (RTS or DTR).');
+      throw new Error(t('Select at least one control line (RTS or DTR).'));
     }
 
     this.emit('connecting');
@@ -194,7 +195,7 @@ export class SerialPtt {
           /* ignore cleanup failure */
         }
       }
-      const message = error instanceof Error ? error.message : 'Could not open serial port.';
+      const message = error instanceof Error ? error.message : t('Could not open serial port.');
       this.onStatus({ state: 'error', keyed: false, error: message });
       throw error;
     }
@@ -203,7 +204,7 @@ export class SerialPtt {
   /** Key/unkey the radio. Serializes all control-line operations. */
   key(on: boolean): Promise<void> {
     const run = this.queue.then(async () => {
-      if (!this.opened || !this.port) throw new Error('Serial PTT is not connected.');
+      if (!this.opened || !this.port) throw new Error(t('Serial PTT is not connected.'));
       if (this.keyed === on) return;
       await this.apply(on);
     });
@@ -270,9 +271,9 @@ export class SerialPtt {
   }
 
   private async apply(on: boolean): Promise<void> {
-    if (!this.port) throw new Error('Serial PTT is not connected.');
+    if (!this.port) throw new Error(t('Serial PTT is not connected.'));
     if (!this.settings.rts && !this.settings.dtr) {
-      throw new Error('Select at least one control line (RTS or DTR).');
+      throw new Error(t('Select at least one control line (RTS or DTR).'));
     }
     const active = this.settings.invert ? !on : on;
     const signals: { requestToSend?: boolean; dataTerminalReady?: boolean } = {};
@@ -285,9 +286,9 @@ export class SerialPtt {
       this.emit(this.opened ? 'connected' : 'connecting');
     } catch (error) {
       this.keyed = false;
-      const message = error instanceof Error ? error.message : 'Could not set serial control lines.';
+      const message = error instanceof Error ? error.message : t('Could not set serial control lines.');
       this.onStatus({ state: 'error', keyed: false, error: message, portLabel: this.label });
-      throw new Error(`PTT line change failed: ${message}`);
+      throw new Error(t('PTT line change failed: {detail}', { detail: message }));
     }
   }
 

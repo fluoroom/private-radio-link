@@ -1,3 +1,5 @@
+import { getLocale } from './i18n';
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -9,6 +11,13 @@ export function dbToPercent(db: number, min = -80, max = 0): number {
 export function formatDb(db: number | null | undefined): string {
   if (db === null || db === undefined || !Number.isFinite(db)) return '—';
   return `${db.toFixed(0)} dBFS`;
+}
+
+/** Locale-aware decimal (Spanish uses a comma). */
+export function formatDecimal(value: number, digits = 1): string {
+  return new Intl.NumberFormat(getLocale() === 'es' ? 'es-AR' : 'en-US', {
+    maximumFractionDigits: digits,
+  }).format(value);
 }
 
 export function formatDelta(db: number | null | undefined): string {

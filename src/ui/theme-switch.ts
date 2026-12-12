@@ -1,4 +1,5 @@
 import { el } from '../lib/dom';
+import { t } from '../lib/i18n';
 import { icon, type IconName } from '../lib/icons';
 import {
   getThemePreference,
@@ -6,10 +7,10 @@ import {
   type ThemePreference,
 } from '../lib/theme';
 
-const OPTIONS: Array<{ value: ThemePreference; label: string; icon: IconName }> = [
-  { value: 'system', label: 'Follow device theme', icon: 'auto' },
-  { value: 'dark', label: 'Dark theme', icon: 'moon' },
-  { value: 'light', label: 'Light theme', icon: 'sun' },
+const OPTIONS: Array<{ value: ThemePreference; label: () => string; icon: IconName }> = [
+  { value: 'system', label: () => t('Follow device theme'), icon: 'auto' },
+  { value: 'dark', label: () => t('Dark theme'), icon: 'moon' },
+  { value: 'light', label: () => t('Light theme'), icon: 'sun' },
 ];
 
 /**
@@ -19,17 +20,18 @@ const OPTIONS: Array<{ value: ThemePreference; label: string; icon: IconName }> 
 export function themeSwitch(): HTMLElement {
   const group = el('div', {
     class: 'theme-switch',
-    attrs: { role: 'group', 'aria-label': 'Color theme' },
+    attrs: { role: 'group', 'aria-label': t('Color theme') },
   });
   const buttons = new Map<ThemePreference, HTMLButtonElement>();
 
   for (const option of OPTIONS) {
+    const label = option.label();
     const button = el('button', {
       class: 'theme-option',
       type: 'button',
       attrs: {
-        title: option.label,
-        'aria-label': option.label,
+        title: label,
+        'aria-label': label,
         'aria-pressed': 'false',
         'data-theme-preference': option.value,
       },
