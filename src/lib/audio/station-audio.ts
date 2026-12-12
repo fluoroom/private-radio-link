@@ -116,7 +116,6 @@ export class StationInput {
   private controller: SquelchController;
   private callbacks: StationInputCallbacks;
   private timer: number | null = null;
-  private keyed = false;
   private outboundTrack: MediaStreamTrack | null = null;
   private lastMeterAt = 0;
   private lastOpen: boolean | null = null;
@@ -254,9 +253,7 @@ export class StationInput {
    * transmitting and for the configured hold after it unkeys.
    */
   setKeyed(on: boolean): void {
-    this.keyed = on;
     this.controller.setKeyed(on, performance.now());
-    this.applyLookahead();
   }
 
   /**
@@ -340,14 +337,11 @@ export class StationInput {
     this.controller.resetFloor();
   }
 
-  /**
-   * Pick the look-ahead for the current station state: the keyed value while
-   * PTT is held, the receiving value otherwise.
-   */
+  /** Pick the look-ahead for the current squelch gate state (open or closed). */
   private applyLookahead(): void {
     if (!this.ctx) return;
     const settings = this.controller.getSettings();
-    this.setLookahead(effectiveLookaheadMs(settings, this.keyed) / 1000);
+    this.setLookahead(effectiveLookaheadMs(settings, this.controller.isOpen) / 1000);
   }
 
   /** Look-ahead in seconds; 0 bypasses the delay (and the added latency). */
@@ -399,7 +393,6 @@ export class StationInput {
     this.monitorGain = null;
     this.destination = null;
     this.outboundTrack = null;
-    this.keyed = false;
     this.lastOpen = null;
   }
 
@@ -424,6 +417,7 @@ export class StationInput {
     const update = this.controller.update(reading.levelDb, now, reading.flatness);
 
     if (update.changed || this.lastOpen === null) {
+      this.applyLookahead();
       this.setGate(update.snapshot.open);
       this.lastOpen = update.snapshot.open;
     }

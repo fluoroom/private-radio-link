@@ -301,13 +301,14 @@ export const ES: Record<string, string> = {
   'Hold floor after PTT': 'Retener piso tras PTT',
   'Hold noise floor after PTT': 'Retener el piso de ruido tras PTT',
   'Off': 'Apagado',
-  'RX look-ahead': 'Look-ahead RX',
-  'RX squelch look-ahead in milliseconds': 'Look-ahead del squelch RX en milisegundos',
-  'Look-ahead while keyed': 'Look-ahead con PTT activo',
-  'RX look-ahead applies while receiving; the keyed look-ahead applies while the station holds PTT.':
-    'El look-ahead RX se usa al recibir; el look-ahead con PTT activo se usa mientras la estación mantiene PTT.',
-  'Squelch look-ahead while the station is keyed, in milliseconds':
-    'Look-ahead del squelch mientras la estación transmite, en milisegundos',
+  'Look-ahead while squelch closed': 'Look-ahead con squelch cerrado',
+  'Look-ahead while squelch open': 'Look-ahead con squelch abierto',
+  'RX squelch look-ahead while the gate is closed, in milliseconds':
+    'Look-ahead del squelch RX con la compuerta cerrada, en milisegundos',
+  'RX squelch look-ahead while the gate is open, in milliseconds':
+    'Look-ahead del squelch RX con la compuerta abierta, en milisegundos',
+  'The closed look-ahead catches the start of a transmission; the open value applies while the gate is passing audio.':
+    'El look-ahead cerrado captura el inicio de una transmisión; el valor abierto se aplica mientras la compuerta deja pasar audio.',
   'PTT pre-roll': 'Pre-roll de PTT',
   'PTT pre-roll in milliseconds': 'Pre-roll de PTT en milisegundos',
   'Buffers client audio before the radio key. Separate from the RX squelch look-ahead.':

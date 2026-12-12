@@ -40,11 +40,11 @@ export interface SquelchSettings {
    */
   lookaheadMs: number;
   /**
-   * Look-ahead used while the station is keyed (PTT held). Kept separate from
-   * the receiving value so the monitor path can be tuned without changing the
-   * ordinary RX latency.
+   * Look-ahead used while the squelch gate is open (audio passing). Kept
+   * separate from the closed-gate value so latency can be tuned for the two
+   * radio-RX states without changing the onset behaviour.
    */
-  pttLookaheadMs: number;
+  openLookaheadMs: number;
 }
 
 /** Selectable squelch look-ahead values, in milliseconds. */
@@ -69,7 +69,7 @@ export const DEFAULT_SQUELCH: SquelchSettings = {
   flatnessRelearn: 0.45,
   pttHoldSeconds: 0.25,
   lookaheadMs: 80,
-  pttLookaheadMs: 80,
+  openLookaheadMs: 80,
 };
 
 /** Gate ramps are clamped to this range so the control stays click-free and quick. */

@@ -160,23 +160,23 @@ test('station fits 1920x1080 without page or panel scrolling', async ({ browser 
   await context.close();
 });
 
-test('RX, keyed and PTT timing settings are independent and persist', async ({ page }) => {
+test('RX closed/open look-ahead and PTT pre-roll are independent and persist', async ({ page }) => {
   await page.goto('/station');
   await expect(page.locator('#ptt-preroll')).toHaveValue('120');
   await page.locator('#btn-timing').click();
   await expect(page.locator('#timing-dialog')).toBeVisible();
   await expect(page.locator('#lookahead')).toHaveValue('80');
-  await expect(page.locator('#ptt-lookahead')).toHaveValue('80');
+  await expect(page.locator('#open-lookahead')).toHaveValue('80');
 
   await page.locator('#lookahead').selectOption('40');
-  await page.locator('#ptt-lookahead').selectOption('120');
+  await page.locator('#open-lookahead').selectOption('120');
   await page.locator('#ptt-preroll').selectOption('200');
   await page.reload();
 
   await expect(page.locator('#ptt-preroll')).toHaveValue('200');
   await page.locator('#btn-timing').click();
   await expect(page.locator('#lookahead')).toHaveValue('40');
-  await expect(page.locator('#ptt-lookahead')).toHaveValue('120');
+  await expect(page.locator('#open-lookahead')).toHaveValue('120');
 });
 
 test('landing page presents both modes', async ({ page }) => {

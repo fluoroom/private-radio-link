@@ -22,12 +22,12 @@ describe('PTT pre-roll timing', () => {
     expect(snapPttPreRollMs(999)).toBe(200);
   });
 
-  it('selects a separate RX look-ahead for receiving and keyed states', () => {
-    const settings = { enabled: true, lookaheadMs: 40, pttLookaheadMs: 120 };
+  it('selects a separate RX look-ahead for the closed and open squelch states', () => {
+    const settings = { enabled: true, lookaheadMs: 40, openLookaheadMs: 120 };
     expect(effectiveLookaheadMs(settings, false)).toBe(40);
     expect(effectiveLookaheadMs(settings, true)).toBe(120);
     expect(effectiveLookaheadMs({ ...settings, enabled: false }, true)).toBe(0);
-    expect(effectiveLookaheadMs({ ...settings, pttLookaheadMs: Number.NaN }, true)).toBe(0);
+    expect(effectiveLookaheadMs({ ...settings, openLookaheadMs: Number.NaN }, true)).toBe(0);
   });
 
   it('converts to seconds and clamps programmatic values', () => {

@@ -112,7 +112,10 @@ function consumeTunedDefaults(): boolean {
 }
 
 function loadSquelchSettings(tuned: boolean): SquelchSettings {
-  const saved = loadSetting<Partial<SquelchSettings>>('station.squelch', {});
+  const saved = loadSetting<Partial<SquelchSettings> & { pttLookaheadMs?: number }>(
+    'station.squelch',
+    {},
+  );
   const mode: SquelchMode =
     saved.mode === 'manual' ? 'manual' : saved.mode === 'inverse' ? 'inverse' : 'auto';
   const fallback = (key: keyof SquelchSettings) =>
@@ -145,8 +148,13 @@ function loadSquelchSettings(tuned: boolean): SquelchSettings {
     lookaheadMs: snapLookahead(
       clampSetting(fallback('lookaheadMs'), 0, 120, DEFAULT_SQUELCH.lookaheadMs),
     ),
-    pttLookaheadMs: snapLookahead(
-      clampSetting(fallback('pttLookaheadMs'), 0, 120, DEFAULT_SQUELCH.pttLookaheadMs),
+    openLookaheadMs: snapLookahead(
+      clampSetting(
+        saved.openLookaheadMs ?? saved.pttLookaheadMs ?? DEFAULT_SQUELCH.openLookaheadMs,
+        0,
+        120,
+        DEFAULT_SQUELCH.openLookaheadMs,
+      ),
     ),
   };
 }
@@ -365,7 +373,7 @@ export function mountStation(root: HTMLElement): () => void {
     flatnessOut: $<HTMLOutputElement>('#flatness-out'),
     pttHold: $<HTMLSelectElement>('#ptt-hold'),
     lookahead: $<HTMLSelectElement>('#lookahead'),
-    pttLookahead: $<HTMLSelectElement>('#ptt-lookahead'),
+    openLookahead: $<HTMLSelectElement>('#open-lookahead'),
     timingOpen: $<HTMLButtonElement>('#btn-timing'),
     timingDialog: $<HTMLDialogElement>('#timing-dialog'),
     timingClose: $<HTMLButtonElement>('#timing-close'),
@@ -736,12 +744,16 @@ export function mountStation(root: HTMLElement): () => void {
                 ),
               ]),
               el('div', { class: 'field' }, [
-                el('span', {}, [t('RX look-ahead')]),
+                el('span', {}, [t('Look-ahead while squelch closed')]),
                 el(
                   'select',
                   {
                     id: 'lookahead',
-                    attrs: { 'aria-label': t('RX squelch look-ahead in milliseconds') },
+                    attrs: {
+                      'aria-label': t(
+                        'RX squelch look-ahead while the gate is closed, in milliseconds',
+                      ),
+                    },
                   },
                   LOOKAHEAD_OPTIONS_MS.map((ms) =>
                     el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
@@ -749,14 +761,14 @@ export function mountStation(root: HTMLElement): () => void {
                 ),
               ]),
               el('div', { class: 'field' }, [
-                el('span', {}, [t('Look-ahead while keyed')]),
+                el('span', {}, [t('Look-ahead while squelch open')]),
                 el(
                   'select',
                   {
-                    id: 'ptt-lookahead',
+                    id: 'open-lookahead',
                     attrs: {
                       'aria-label': t(
-                        'Squelch look-ahead while the station is keyed, in milliseconds',
+                        'RX squelch look-ahead while the gate is open, in milliseconds',
                       ),
                     },
                   },
@@ -769,7 +781,7 @@ export function mountStation(root: HTMLElement): () => void {
             el('div', { class: 'range-grid' }, [attack.field, release.field]),
             el('p', { class: 'hint' }, [
               t(
-                'RX look-ahead applies while receiving; the keyed look-ahead applies while the station holds PTT.',
+                'The closed look-ahead catches the start of a transmission; the open value applies while the gate is passing audio.',
               ),
             ]),
             el('p', { id: 'squelch-hint', class: 'hint' }, [autoSquelchHint()]),
@@ -1040,8 +1052,8 @@ export function mountStation(root: HTMLElement): () => void {
     ui.relearnButton.disabled = relearnDisabled;
     ui.lookahead.value = String(squelchSettings.lookaheadMs);
     ui.lookahead.disabled = disabled;
-    ui.pttLookahead.value = String(squelchSettings.pttLookaheadMs);
-    ui.pttLookahead.disabled = disabled;
+    ui.openLookahead.value = String(squelchSettings.openLookaheadMs);
+    ui.openLookahead.disabled = disabled;
   }
 
   function applyInputFilterControls(): void {
@@ -2136,8 +2148,8 @@ export function mountStation(root: HTMLElement): () => void {
     applyRelearnControls();
     handleSquelchChanged();
   });
-  ui.pttLookahead.addEventListener('change', () => {
-    squelchSettings.pttLookaheadMs = Number(ui.pttLookahead.value) || 0;
+  ui.openLookahead.addEventListener('change', () => {
+    squelchSettings.openLookaheadMs = Number(ui.openLookahead.value) || 0;
     applyRelearnControls();
     handleSquelchChanged();
   });

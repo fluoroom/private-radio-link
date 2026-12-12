@@ -312,7 +312,7 @@ describe('SquelchController', () => {
     expect(DEFAULT_SQUELCH.flatnessRelearn).toBe(0.45);
     expect(DEFAULT_SQUELCH.pttHoldSeconds).toBe(0.25);
     expect(DEFAULT_SQUELCH.lookaheadMs).toBe(80);
-    expect(DEFAULT_SQUELCH.pttLookaheadMs).toBe(80);
+    expect(DEFAULT_SQUELCH.openLookaheadMs).toBe(80);
   });
 });
 

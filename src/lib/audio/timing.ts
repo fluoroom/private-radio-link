@@ -28,16 +28,17 @@ export function pttPreRollSeconds(ms: number): number {
 export interface LookaheadSettings {
   enabled: boolean;
   lookaheadMs: number;
-  pttLookaheadMs: number;
+  openLookaheadMs: number;
 }
 
 /**
- * Effective RX look-ahead for the station state. Receiving uses `lookaheadMs`;
- * while PTT is held the separate `pttLookaheadMs` applies. Squelch off means no
- * delay at all.
+ * Effective RX look-ahead for the squelch gate state. A closed gate uses
+ * `lookaheadMs` (the value that catches a transmission onset); an open gate uses
+ * `openLookaheadMs`, so steady-state RX latency can be tuned separately. Squelch
+ * off means no delay at all.
  */
-export function effectiveLookaheadMs(settings: LookaheadSettings, keyed: boolean): number {
+export function effectiveLookaheadMs(settings: LookaheadSettings, squelchOpen: boolean): number {
   if (!settings.enabled) return 0;
-  const requested = keyed ? settings.pttLookaheadMs : settings.lookaheadMs;
+  const requested = squelchOpen ? settings.openLookaheadMs : settings.lookaheadMs;
   return Number.isFinite(requested) ? Math.min(500, Math.max(0, requested)) : 0;
 }

@@ -207,13 +207,13 @@ signals. The built-in detector:
   (default **120 ms**, selectable Off/40/80/120/160/200 in **Client audio**);
 - runs the **RX gate** ahead of the audio so the onset of a word is already inside
   an open gate instead of being clipped. There are **two values** in **Detection and
-  timing**: **RX look-ahead** (used while receiving, default **80 ms**) and
-  **Look-ahead while keyed** (used while the station holds PTT, default **80 ms**),
-  each Off/40/80/120. These are pure added receive latency while squelch is enabled —
-  set them lower for a snappier link, higher if first syllables clip, or 0 while keyed
-  to keep the local monitor immediate. They are bypassed when squelch is off and are
-  independent of the PTT pre-roll: the look-aheads delay received audio, the pre-roll
-  delays client voice before keying.
+  timing**: **Look-ahead while squelch closed** (default **80 ms**, catches the start
+  of a transmission) and **Look-ahead while squelch open** (default **80 ms**, applies
+  once audio is passing), each Off/40/80/120. These are pure added receive latency
+  while squelch is enabled — set them lower for a snappier link, higher if first
+  syllables clip, or 0 for the open state to keep steady-state RX immediate. They are
+  bypassed when squelch is off and are independent of the PTT pre-roll: the
+  look-aheads delay received audio, the pre-roll delays client voice before keying.
 - can instead use a fixed absolute dBFS threshold (Manual mode, level only);
 - can instead use **Inverse** mode, where the gate opens while the input is
   **below** an absolute dBFS threshold (default **-10 dBFS**). Some discriminator
@@ -222,7 +222,7 @@ signals. The built-in detector:
   flatness or hold — which makes it much faster than the adaptive detector;
 - shows live level, learned floor, SNR, threshold, and OPEN/MUTED state;
 - has separate attack and release controls (defaults 3 ms and 25 ms) for the
-  gate ramp, independent of the RX/keyed look-aheads and PTT pre-roll;
+  gate ramp, independent of the closed/open look-aheads and PTT pre-roll;
 - can be disabled entirely, and the floor can be relearned from the UI.
 
 Auto mode is the right starting point: tune the radio's volume so noise sits around
