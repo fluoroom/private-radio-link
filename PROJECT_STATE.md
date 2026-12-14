@@ -564,6 +564,19 @@ Run on 2026-12-12 (America/Buenos_Aires):
   updated. All pages, status messages, errors, toasts and aria labels go through
   `t()`, and `tests/i18n.test.ts` fails if a `t()` literal has no Spanish entry or
   if placeholders differ.
+- Bug and localization pass (2026-12-14): serial open/keying failures were toasted
+  twice and a cancelled port picker showed an English error; `SerialPtt` now reports
+  each failure once through its status callback (localized busy / already-open /
+  blocked messages) and throws `SerialReportedError`, and a cancel is silent. The
+  serial Error badge was overwritten by "Off" immediately; it now sticks until the
+  next attempt. PTT refusals sent to clients are English source strings
+  (`untranslated()`) so each client translates them in its own language. Remaining
+  hard-coded English (serial and squelch badges, latency readout, baud, audio-device
+  and serial errors, default station name) goes through `t()`; dead `relativeTime`
+  removed. Spanish layouts overflowed 1080p (home by 78 px, live station by 54 px);
+  the home grid/spacing and the station columns were rebalanced (Monitor moved to
+  Radio audio) and the 1920×1080 e2e test now runs in English and Spanish. The i18n
+  test also checks `plural()` and `untranslated()` literals.
 - Client filters removed: no Off/Voice/Narrow/CW presets and no NR expander in the
   UI or audio graph. The client keeps Volume and Mic gain only; old
   `client.filter`/`client.nr` storage keys are inert.

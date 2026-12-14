@@ -15,17 +15,22 @@ function sourceFiles(dir: string): string[] {
   return out;
 }
 
-/** Every literal passed to t(...) or the two plural() forms. */
+/** Every literal passed to t(...) or untranslated(...), plus the two plural() forms. */
 function translationKeys(): Map<string, string> {
   const keys = new Map<string, string>();
   const quoted = String.raw`(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")`;
-  const call = new RegExp(String.raw`(?<![\w.$])t\(\s*${quoted}`, 'g');
+  const call = new RegExp(String.raw`(?<![\w.$])(?:t|untranslated)\(\s*${quoted}`, 'g');
+  const pluralCall = new RegExp(String.raw`(?<![\w.$])plural\(\s*[^,()]+,\s*${quoted}\s*,\s*${quoted}`, 'g');
+  const unescape = (value: string) => value.replace(/\\'/g, "'").replace(/\\"/g, '"');
 
   for (const file of sourceFiles(ROOT)) {
     const source = readFileSync(file, 'utf8');
     for (const match of source.matchAll(call)) {
-      const key = (match[1] ?? match[2] ?? '').replace(/\\'/g, "'").replace(/\\"/g, '"');
-      keys.set(key, relative(ROOT, file));
+      keys.set(unescape(match[1] ?? match[2] ?? ''), relative(ROOT, file));
+    }
+    for (const match of source.matchAll(pluralCall)) {
+      keys.set(unescape(match[1] ?? match[2] ?? ''), relative(ROOT, file));
+      keys.set(unescape(match[3] ?? match[4] ?? ''), relative(ROOT, file));
     }
   }
   return keys;

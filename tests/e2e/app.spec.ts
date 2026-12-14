@@ -124,40 +124,87 @@ test('no horizontal scroll at phone, tablet and desktop widths', async ({ page }
 });
 
 test('station fits 1920x1080 without page or panel scrolling', async ({ browser }) => {
-  const context = await browser.newContext({
-    viewport: { width: 1920, height: 1080 },
-    permissions: ['microphone'],
-  });
-  const page = await context.newPage();
-  await installFakeSerial(page);
-  const errors = collectErrors(page, 'station-1920');
+  for (const locale of ['en-US', 'es-AR']) {
+    const context = await browser.newContext({
+      locale,
+      viewport: { width: 1920, height: 1080 },
+      permissions: ['microphone'],
+    });
+    const page = await context.newPage();
+    await installFakeSerial(page);
+    const errors = collectErrors(page, `station-1920-${locale}`);
 
-  for (const path of ['/', '/client']) {
-    await page.goto(path);
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollHeight - window.innerHeight,
-    );
-    expect(overflow, `${path} scrolls at 1920x1080`).toBeLessThanOrEqual(1);
+    for (const path of ['/', '/client']) {
+      await page.goto(path);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight,
+      );
+      expect(overflow, `${path} scrolls at 1920x1080 (${locale})`).toBeLessThanOrEqual(1);
+    }
+
+    await page.goto('/station');
+    await page.locator('#station-name').fill('Test Station');
+    await page.locator('#btn-start').click();
+    await expect(page.locator('#session-live')).toBeVisible({ timeout: 20_000 });
+    await page.locator('#btn-serial').click();
+    await expect(page.locator('#serial-badge')).toHaveClass(/badge-live/, { timeout: 10_000 });
+
+    const layout = await page.evaluate(() => ({
+      pageOverflow: document.documentElement.scrollHeight - window.innerHeight,
+      panels: [...document.querySelectorAll<HTMLElement>('.panel')]
+        .filter((panel) => panel.scrollHeight > panel.clientHeight + 1)
+        .map((panel) => panel.className),
+    }));
+    expect(layout.pageOverflow, `station page scrolls at 1920x1080 (${locale})`).toBeLessThanOrEqual(1);
+    expect(layout.panels, `station panels overflow at 1920x1080 (${locale})`).toEqual([]);
+    await page.screenshot({ path: `test-results/station-1920-${locale}.png`, fullPage: false });
+    expect(errors).toEqual([]);
+    await context.close();
   }
+});
 
+test('cancelling the serial picker is silent and a busy port is reported once', async ({ page }) => {
+  await page.addInitScript(() => {
+    const target = window as unknown as { __serialMode: 'cancel' | 'busy' };
+    target.__serialMode = 'cancel';
+    const port = {
+      open: async () => {
+        throw new DOMException('Failed to open serial port.', 'NetworkError');
+      },
+      close: async () => undefined,
+      setSignals: async () => undefined,
+      getInfo: () => ({}),
+    };
+    Object.defineProperty(navigator, 'serial', {
+      configurable: true,
+      value: {
+        getPorts: async () => [],
+        requestPort: async () => {
+          if (target.__serialMode === 'cancel') {
+            throw new DOMException('No port selected by the user.', 'NotFoundError');
+          }
+          return port;
+        },
+      },
+    });
+  });
   await page.goto('/station');
-  await page.locator('#station-name').fill('Test Station');
-  await page.locator('#btn-start').click();
-  await expect(page.locator('#session-live')).toBeVisible({ timeout: 20_000 });
-  await page.locator('#btn-serial').click();
-  await expect(page.locator('#serial-badge')).toContainText(/ready/i, { timeout: 10_000 });
 
-  const layout = await page.evaluate(() => ({
-    pageOverflow: document.documentElement.scrollHeight - window.innerHeight,
-    panels: [...document.querySelectorAll<HTMLElement>('.panel')]
-      .filter((panel) => panel.scrollHeight > panel.clientHeight + 1)
-      .map((panel) => panel.className),
-  }));
-  expect(layout.pageOverflow, 'station page scrolls at 1920x1080').toBeLessThanOrEqual(1);
-  expect(layout.panels, 'station panels overflow at 1920x1080').toEqual([]);
-  await page.screenshot({ path: 'test-results/station-1920.png', fullPage: false });
-  expect(errors).toEqual([]);
-  await context.close();
+  await page.locator('#btn-serial').click();
+  await expect(page.locator('#btn-serial')).toBeEnabled();
+  await page.waitForTimeout(300);
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await expect(page.locator('#serial-badge')).toContainText('Off');
+
+  await page.evaluate(() => {
+    (window as unknown as { __serialMode: string }).__serialMode = 'busy';
+  });
+  await page.locator('#btn-serial').click();
+  await expect(page.locator('#serial-badge')).toContainText('Error');
+  await expect(page.locator('#serial-info')).toContainText('busy or was unplugged');
+  await page.waitForTimeout(300);
+  await expect(page.locator('.toast')).toHaveCount(1);
+  await expect(page.locator('.toast')).toContainText('busy or was unplugged');
 });
 
 test('RX closed/open look-ahead and PTT pre-roll are independent and persist', async ({ page }) => {
@@ -273,7 +320,7 @@ test('station and client connect, key serial PTT, and release safely', async ({ 
   // The fake microphone is a steady tone, which the discriminator squelch
   // correctly treats as noise. Disable it so the audio path can be asserted.
   await page.locator('#squelch-enabled').uncheck({ force: true });
-  await expect(page.locator('#squelch-pill')).toContainText('OFF');
+  await expect(page.locator('#squelch-pill')).toContainText('Off');
 
   const client = await context.newPage();
   await installFakeSerial(client);

@@ -421,7 +421,7 @@ export const ES: Record<string, string> = {
   'Before you start': 'Antes de empezar',
   'Scan it with the phone’s camera, or send the link below.':
     'Escanéalo con la cámara del teléfono o envía el enlace de abajo.',
-  'Squelch gate': 'Compuerta de squelch',
+  'Squelch gate': 'Estado del squelch',
   'Floor': 'Piso',
   'Threshold': 'Umbral',
   'Flatness': 'Planitud',
@@ -431,4 +431,32 @@ export const ES: Record<string, string> = {
   'Private Radio Link, self-hosted. Audio is peer-to-peer and never passes through this server.':
     'Private Radio Link, autoalojado. El audio va entre pares y nunca pasa por este servidor.',
   'Source on GitHub': 'Código fuente en GitHub',
+  'Station audio is already running.': 'El audio de la estación ya está en marcha.',
+  'Could not create the outbound audio track.': 'No se pudo crear la pista de audio saliente.',
+  'Radio output audio is not ready. Restart the station.':
+    'La salida de audio a la radio no está lista. Reinicia la estación.',
+  'This browser cannot select an audio output device.':
+    'Este navegador no puede elegir un dispositivo de salida de audio.',
+  'Could not route radio output to that device.':
+    'No se pudo enviar la salida de la radio a ese dispositivo.',
+  'The serial port is busy or was unplugged. Close other programs using it and try again.':
+    'El puerto serie está ocupado o se desconectó. Cierra otros programas que lo usen e inténtalo de nuevo.',
+  'That serial port is already open. Disconnect it or reload the page.':
+    'Ese puerto serie ya está abierto. Desconéctalo o recarga la página.',
+  'Web Serial is blocked on this page. Use desktop Chrome or Edge over HTTPS (or localhost).':
+    'Web Serial está bloqueado en esta página. Usa Chrome o Edge de escritorio con HTTPS (o localhost).',
+  'Could not open serial port: {detail}': 'No se pudo abrir el puerto serie: {detail}',
+  'Serial port': 'Puerto serie',
+  'The serial PTT interface was disconnected. Reconnect it to key the radio.':
+    'Se desconectó la interfaz PTT serie. Vuelve a conectarla para activar la radio.',
+  'No serial port': 'Sin puerto serie',
+  'No serial port was selected.': 'No se seleccionó ningún puerto serie.',
+  'The peer connection closed.': 'Se cerró la conexión entre pares.',
+  'Open': 'Abierto',
+  'Muted': 'Silenciado',
+  'out {ms} ms': 'salida {ms} ms',
+  'in {ms} ms': 'entrada {ms} ms',
+  'Keyed': 'Transmitiendo',
+  'Ready': 'Listo',
+  '{baud} baud': '{baud} baudios',
 };

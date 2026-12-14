@@ -53,11 +53,3 @@ export function isLocalHostname(hostname = window.location.hostname): boolean {
     hostname.endsWith('.local')
   );
 }
-
-export function relativeTime(timestamp: number): string {
-  const seconds = Math.max(0, Math.round((Date.now() - timestamp) / 1000));
-  if (seconds < 5) return 'just now';
-  if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.round(seconds / 60);
-  return `${minutes}m ago`;
-}

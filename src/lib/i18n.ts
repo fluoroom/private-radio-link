@@ -52,6 +52,14 @@ export function t(key: string, vars?: Record<string, string | number>): string {
   );
 }
 
+/**
+ * Returns the English source string unchanged, for text sent to another browser
+ * that translates it with `t()` in its own locale.
+ */
+export function untranslated(key: string): string {
+  return key;
+}
+
 /** Spanish and English share the same one/other plural split. */
 export function plural(count: number, one: string, many: string): string {
   return t(count === 1 ? one : many, { n: count });

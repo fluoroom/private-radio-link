@@ -53,6 +53,34 @@ interface SavedPortInfo {
   productId?: number;
 }
 
+/** Thrown after the failure has already been delivered through the status callback. */
+export class SerialReportedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SerialReportedError';
+  }
+}
+
+function isPickerCancel(error: unknown): boolean {
+  return error instanceof DOMException && (error.name === 'NotFoundError' || error.name === 'AbortError');
+}
+
+function openErrorMessage(error: unknown): string {
+  if (error instanceof DOMException) {
+    switch (error.name) {
+      case 'NetworkError':
+        return t('The serial port is busy or was unplugged. Close other programs using it and try again.');
+      case 'InvalidStateError':
+        return t('That serial port is already open. Disconnect it or reload the page.');
+      case 'SecurityError':
+        return t('Web Serial is blocked on this page. Use desktop Chrome or Edge over HTTPS (or localhost).');
+      default:
+        return t('Could not open serial port: {detail}', { detail: error.message || error.name });
+    }
+  }
+  return error instanceof Error && error.message ? error.message : t('Could not open serial port.');
+}
+
 function serialApi(): SerialApi | null {
   return (navigator as unknown as { serial?: SerialApi }).serial ?? null;
 }
@@ -68,7 +96,7 @@ function portLabel(port: SerialPortLike): string {
   } catch {
     /* ignore */
   }
-  return 'Serial port';
+  return t('Serial port');
 }
 
 function matchesSaved(port: SerialPortLike, saved: SavedPortInfo): boolean {
@@ -116,7 +144,7 @@ export class SerialPtt {
     this.onStatus({
       state: 'error',
       keyed: false,
-      error: 'The serial PTT interface was disconnected. Reconnect it to key the radio.',
+      error: t('The serial PTT interface was disconnected. Reconnect it to key the radio.'),
     });
   };
 
@@ -129,7 +157,7 @@ export class SerialPtt {
   }
 
   get label(): string {
-    return this.port ? portLabel(this.port) : 'No serial port';
+    return this.port ? portLabel(this.port) : t('No serial port');
   }
 
   get currentSettings(): SerialSettings {
@@ -152,16 +180,15 @@ export class SerialPtt {
   }
 
   async connect(preferPicker = false): Promise<void> {
-    const api = serialApi();
-    if (!api) throw new Error(t('Web Serial is not available in this browser.'));
     if (this.opened) return;
-    if (!this.settings.rts && !this.settings.dtr) {
-      throw new Error(t('Select at least one control line (RTS or DTR).'));
-    }
-
     this.emit('connecting');
 
     try {
+      const api = serialApi();
+      if (!api) throw new Error(t('Web Serial is not available in this browser.'));
+      if (!this.settings.rts && !this.settings.dtr) {
+        throw new Error(t('Select at least one control line (RTS or DTR).'));
+      }
       const port = await this.findPort(api, preferPicker);
       await this.openPort(port);
       this.port = port;
@@ -195,9 +222,13 @@ export class SerialPtt {
           /* ignore cleanup failure */
         }
       }
-      const message = error instanceof Error ? error.message : t('Could not open serial port.');
+      if (isPickerCancel(error)) {
+        this.emit('disconnected');
+        throw new SerialReportedError(t('No serial port was selected.'));
+      }
+      const message = openErrorMessage(error);
       this.onStatus({ state: 'error', keyed: false, error: message });
-      throw error;
+      throw new SerialReportedError(message);
     }
   }
 
@@ -286,9 +317,10 @@ export class SerialPtt {
       this.emit(this.opened ? 'connected' : 'connecting');
     } catch (error) {
       this.keyed = false;
-      const message = error instanceof Error ? error.message : t('Could not set serial control lines.');
+      const detail = error instanceof Error ? error.message : t('Could not set serial control lines.');
+      const message = t('PTT line change failed: {detail}', { detail });
       this.onStatus({ state: 'error', keyed: false, error: message, portLabel: this.label });
-      throw new Error(t('PTT line change failed: {detail}', { detail: message }));
+      throw new SerialReportedError(message);
     }
   }
 

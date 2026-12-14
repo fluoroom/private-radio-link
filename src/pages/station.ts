@@ -9,7 +9,7 @@ import {
 } from '../lib/format';
 import { icon } from '../lib/icons';
 import { renderQr } from '../lib/qr';
-import { t, plural } from '../lib/i18n';
+import { t, plural, untranslated } from '../lib/i18n';
 import { loadSetting, saveSetting } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { clientPath } from '../lib/router';
@@ -18,6 +18,7 @@ import { themeSwitch } from '../ui/theme-switch';
 import { rangeField } from '../ui/controls';
 import {
   SerialPtt,
+  SerialReportedError,
   type SerialSettings,
   type SerialStatus,
 } from '../lib/serial';
@@ -252,7 +253,7 @@ export function mountStation(root: HTMLElement): () => void {
   document.title = t('Station — Private Radio Link');
   document.body.className = 'page-station';
 
-  const storedName = loadSetting<string>('station.name', 'My Station');
+  const storedName = loadSetting<string>('station.name', '');
   let storedBase = loadSetting<string>('station.baseUrl', '');
   let storedInput = loadSetting<string>('station.inputId', '');
   let storedOutput = loadSetting<string>('station.outputId', '');
@@ -281,6 +282,7 @@ export function mountStation(root: HTMLElement): () => void {
   let remotePtt = false;
   let testPtt = false;
   let serialReady = false;
+  let serialFault = false;
   let lastMeter: StationMeter | null = null;
   let lastSquelchOpen = false;
   let reconnectTimer: number | null = null;
@@ -748,6 +750,8 @@ export function mountStation(root: HTMLElement): () => void {
             ]),
           ),
         ]),
+        switchControl('monitor', t('Monitor receiver on local speakers')),
+        el('p', { class: 'hint', text: t('Use headphones when monitoring; speakers near the radio can feed back.') }),
       ]),
       el('div', { class: 'panel-section' }, [
         el('div', { class: 'rx-head' }, [
@@ -814,10 +818,7 @@ export function mountStation(root: HTMLElement): () => void {
 
   function buildTxPanel(): HTMLElement {
     return el('section', { class: 'panel tx-panel', attrs: { 'aria-labelledby': 'tx-title' } }, [
-      el('div', { class: 'panel-head' }, [
-        el('h2', { id: 'tx-title', text: t('Client audio') }),
-        el('dl', { class: 'stats' }, [stat(t('Latency'), 'tx-latency')]),
-      ]),
+      el('div', { class: 'panel-head' }, [el('h2', { id: 'tx-title', text: t('Client audio') })]),
       el('div', { class: 'panel-section' }, [
         el('div', { class: 'readout' }, [
           el('span', { class: 'readout-label', text: t('Client → radio TX') }),
@@ -826,6 +827,7 @@ export function mountStation(root: HTMLElement): () => void {
         el('div', { class: 'meter', attrs: { 'aria-hidden': 'true' } }, [
           el('div', { id: 'tx-fill', class: 'meter-fill fill-tx' }),
         ]),
+        el('dl', { class: 'stats' }, [stat(t('Latency'), 'tx-latency')]),
       ]),
       el('div', { class: 'panel-section' }, [
         el('div', { class: 'field-row' }, [
@@ -855,8 +857,6 @@ export function mountStation(root: HTMLElement): () => void {
           className: 'dtx-switch',
           title: t('Stops sending voice frames during silence; applies on the next connection.'),
         }),
-        switchControl('monitor', t('Monitor receiver on local speakers')),
-        el('p', { class: 'hint', text: t('Use headphones when monitoring; speakers near the radio can feed back.') }),
       ]),
     ]);
   }
@@ -1094,7 +1094,7 @@ export function mountStation(root: HTMLElement): () => void {
     if (!inverse) ui.floorMarker.style.left = `${dbToPercent(meter.floorDb)}%`;
     ui.thresholdMarker.style.left = `${dbToPercent(meter.thresholdDb)}%`;
 
-    const label = !meter.enabled ? 'OFF' : meter.open ? 'OPEN' : 'MUTED';
+    const label = !meter.enabled ? t('Off') : meter.open ? t('Open') : t('Muted');
     setBadge(ui.squelchPill, label, !meter.enabled ? 'neutral' : meter.open ? 'live' : 'warn');
 
     if (meter.open !== lastSquelchOpen) {
@@ -1106,7 +1106,7 @@ export function mountStation(root: HTMLElement): () => void {
   function updateTxLatency(): void {
     if (!sessionActive) return;
     const out = playback.latencyMs();
-    const outText = out !== null ? `out ${Math.round(out)} ms` : null;
+    const outText = out !== null ? t('out {ms} ms', { ms: Math.round(out) }) : null;
     const entry = talkingId ? peers.get(talkingId) : null;
     if (!entry) {
       ui.txLatency.textContent = outText ?? '—';
@@ -1117,7 +1117,7 @@ export function mountStation(root: HTMLElement): () => void {
       .then((jitter) => {
         if (!sessionActive || peers.get(entry.id) !== entry) return;
         const parts: string[] = [];
-        if (jitter !== null) parts.push(`in ${Math.round(jitter)} ms`);
+        if (jitter !== null) parts.push(t('in {ms} ms', { ms: Math.round(jitter) }));
         if (outText) parts.push(outText);
         ui.txLatency.textContent = parts.length ? parts.join(' · ') : '—';
       })
@@ -1597,7 +1597,7 @@ export function mountStation(root: HTMLElement): () => void {
           t: 'ptt-ack',
           on: true,
           ok: false,
-          error: t('Another client is transmitting.'),
+          error: untranslated('Another client is transmitting.'),
         });
         return;
       }
@@ -1606,7 +1606,7 @@ export function mountStation(root: HTMLElement): () => void {
           t: 'ptt-ack',
           on: true,
           ok: false,
-          error: t('Serial PTT is not connected on the station.'),
+          error: untranslated('Serial PTT is not connected on the station.'),
         });
         queueStatus();
         return;
@@ -1705,7 +1705,9 @@ export function mountStation(root: HTMLElement): () => void {
           playback.setKeyed(false);
           audio.setKeyed(false);
           audio.setStreamMuted(false);
-          toast(error instanceof Error ? error.message : t('Serial PTT failed.'), 'error');
+          if (!(error instanceof SerialReportedError)) {
+            toast(error instanceof Error ? error.message : t('Serial PTT failed.'), 'error');
+          }
           void serial.key(false).catch(() => undefined);
         }
         // `want` covers the forced press as well as the stream-held tail; using
@@ -1781,11 +1783,13 @@ export function mountStation(root: HTMLElement): () => void {
 
   function updateSerialUi(): void {
     const connected = serial.isOpen;
-    setBadge(
-      ui.serialBadge,
-      connected ? (serialReady ? (serial.isKeyed ? 'Keyed' : 'Ready') : 'Error') : 'Off',
-      connected ? (serialReady ? 'live' : 'error') : 'neutral',
-    );
+    if (connected && serialReady) {
+      setBadge(ui.serialBadge, serial.isKeyed ? t('Keyed') : t('Ready'), 'live');
+    } else if (connected || serialFault) {
+      setBadge(ui.serialBadge, t('Error'), 'error');
+    } else {
+      setBadge(ui.serialBadge, t('Off'), 'neutral');
+    }
     ui.serialButton.textContent = connected ? t('Disconnect serial PTT') : t('Connect serial PTT');
     ui.serialButton.classList.toggle('btn-primary', !connected);
     ui.serialButton.disabled = !SerialPtt.supported;
@@ -1795,7 +1799,7 @@ export function mountStation(root: HTMLElement): () => void {
     ui.invert.disabled = connected;
     ui.changePort.disabled = !SerialPtt.supported;
     if (connected) {
-      ui.serialInfo.textContent = `${serial.label} · ${serial.currentSettings.baudRate} baud · ${
+      ui.serialInfo.textContent = `${serial.label} · ${t('{baud} baud', { baud: serial.currentSettings.baudRate })} · ${
         serial.currentSettings.rts ? 'RTS' : ''
       }${serial.currentSettings.rts && serial.currentSettings.dtr ? ' + ' : ''}${
         serial.currentSettings.dtr ? 'DTR' : ''
@@ -1807,6 +1811,7 @@ export function mountStation(root: HTMLElement): () => void {
 
   function handleSerialStatus(status: SerialStatus): void {
     serialReady = status.state === 'connected';
+    serialFault = status.state === 'error';
     if (status.state === 'connecting') {
       ui.serialButton.disabled = true;
       ui.serialButton.textContent = t('Connecting…');
@@ -1821,7 +1826,6 @@ export function mountStation(root: HTMLElement): () => void {
     } else if (status.state === 'error') {
       serialReady = false;
       ui.serialButton.disabled = false;
-      setBadge(ui.serialBadge, t('Error'), 'error');
       ui.serialInfo.textContent = status.error || t('Serial PTT error.');
       if (status.error) toast(status.error, 'error');
       updateSerialUi();
@@ -1882,8 +1886,9 @@ export function mountStation(root: HTMLElement): () => void {
     try {
       await serial.connect(preferPicker);
     } catch (error) {
-      const message = error instanceof Error ? error.message : t('Could not connect serial PTT.');
-      if (!/cancel|No port selected/i.test(message)) toast(message, 'error');
+      if (!(error instanceof SerialReportedError)) {
+        toast(error instanceof Error ? error.message : t('Could not connect serial PTT.'), 'error');
+      }
       ui.serialButton.disabled = false;
       updateSerialUi();
     }
@@ -2001,6 +2006,7 @@ export function mountStation(root: HTMLElement): () => void {
     ui.snrDb.textContent = '—';
     ui.flatness.textContent = '—';
     ui.txDb.textContent = '—';
+    ui.txLatency.textContent = '—';
     lastMeter = null;
     lastSquelchOpen = false;
     qrGeneration += 1;

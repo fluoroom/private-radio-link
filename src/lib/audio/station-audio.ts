@@ -149,7 +149,7 @@ export class StationInput {
     settings: SquelchSettings,
     filters: InputFilters = DEFAULT_INPUT_FILTERS,
   ): Promise<MediaStreamTrack> {
-    if (this.ctx) throw new Error('Station audio is already running.');
+    if (this.ctx) throw new Error(t('Station audio is already running.'));
 
     this.controller = new SquelchController(settings);
     this.filters = { ...filters };
@@ -215,7 +215,7 @@ export class StationInput {
       this.detector = new NoiseDetector(ctx, this.lowpass);
 
       this.outboundTrack = this.destination.stream.getAudioTracks()[0] ?? null;
-      if (!this.outboundTrack) throw new Error('Could not create the outbound audio track.');
+      if (!this.outboundTrack) throw new Error(t('Could not create the outbound audio track.'));
       this.outboundTrack.contentHint = 'speech';
 
       this.timer = window.setInterval(() => this.tick(), 20);
@@ -530,7 +530,7 @@ export class StationPlayback {
 
   attach(stream: MediaStream): void {
     if (!this.ctx) {
-      this.onError('Radio output audio is not ready. Restart the station.');
+      this.onError(t('Radio output audio is not ready. Restart the station.'));
       return;
     }
     void this.ctx.resume().catch(() => undefined);
@@ -626,14 +626,14 @@ export class StationPlayback {
   private async applySink(deviceId: string): Promise<boolean> {
     if (!this.ctx) return true;
     if (typeof this.ctx.setSinkId !== 'function') {
-      this.onError('This browser cannot select an audio output device.');
+      this.onError(t('This browser cannot select an audio output device.'));
       return false;
     }
     try {
       await this.ctx.setSinkId(deviceId || 'default');
       return true;
     } catch {
-      this.onError('Could not route radio output to that device.');
+      this.onError(t('Could not route radio output to that device.'));
       return false;
     }
   }

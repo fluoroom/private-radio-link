@@ -129,7 +129,7 @@ npx playwright install chromium
 6. Connect the serial PTT interface:
    - pick the port, baud rate (default 9600), and lines:
      **RTS**, **DTR**, or both (both is the default);
-   - enable **Invert** for active-low interfaces;
+   - enable **Active low (invert)** for active-low interfaces;
    - use **Hold to test PTT** to verify the radio keys.
 7. Share the QR/link. The client must keep the page open while talking.
 
@@ -251,7 +251,7 @@ flatness value if the local noise reads as tonal (hum, whine).
 - Web Serial works in Chromium-based desktop browsers only.
 - Keying uses the port's control lines, **not** data writes: by default RTS and DTR
   are asserted together. Uncheck either line if your interface uses only one.
-- **Invert** makes keyed = line low, for active-low PTT circuits.
+- **Active low (invert)** makes keyed = line low, for active-low PTT circuits.
 - The app opens the port at the chosen baud rate (control lines do not depend on it).
 - Opening a serial port can pulse DTR/RTS; the app sets the unkeyed state immediately
   after opening. Verify with the test button before transmitting.
@@ -428,8 +428,9 @@ the base URL override in the link panel.
 **Audio is choppy.** Prefer 5 GHz Wi-Fi for the station computer, close heavy uploads,
 and check the client's network. Opus adapts, but packet loss is packet loss.
 
-**Serial port busy.** Close other programs using the port (flashers, rig software).
-The app can only hold one open port.
+**Serial port busy.** The station reports "The serial port is busy or was unplugged".
+Close other programs using the port (flashers, rig software). The app can only hold
+one open port. Cancelling the port picker is not an error and shows nothing.
 
 **Serial interface unplugged mid-QSO.** The app releases PTT state immediately and
 shows an error. Reconnect the USB interface and press **Connect serial PTT** again.

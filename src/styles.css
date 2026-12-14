@@ -1137,17 +1137,20 @@ details[open] > summary {
  * Home
  * ------------------------------------------------------------------ */
 
-body.page-home,
+body.page-home {
+  --container: 80rem;
+}
+
 body.page-simple {
   --container: 72rem;
 }
 
 .home-intro {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
   align-items: start;
   gap: 64px;
-  padding-block: 56px 48px;
+  padding-block: 48px 40px;
 }
 
 .home-intro h1 {
@@ -1198,7 +1201,7 @@ body.page-simple {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 12px 16px;
+  padding: 10px 16px;
   border: 1px solid var(--border-control);
   border-radius: var(--r-md);
   background: var(--surface);
@@ -1223,7 +1226,7 @@ body.page-simple {
 
 .sp-link {
   position: relative;
-  padding: 8px 0 8px 40px;
+  padding: 6px 0 6px 40px;
   font-size: var(--fs-14);
   color: var(--text-body);
 }
@@ -1253,7 +1256,7 @@ body.page-simple {
 }
 
 .home-needs {
-  padding-block: 32px 40px;
+  padding-block: 28px 32px;
   border-block: 1px solid var(--border);
   background: var(--inset);
 }
@@ -1266,7 +1269,7 @@ body.page-simple {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 32px 64px;
-  margin-top: 24px;
+  margin-top: 16px;
 }
 
 .needs-grid h3 {
@@ -1314,7 +1317,7 @@ body.page-station {
 
 .console {
   display: grid;
-  grid-template-columns: minmax(280px, 22rem) minmax(0, 1fr) minmax(300px, 24rem);
+  grid-template-columns: minmax(280px, 21rem) minmax(0, 1fr) minmax(300px, 26rem);
   align-items: start;
   gap: 16px 24px;
   padding-block: 16px;
@@ -1895,7 +1898,7 @@ body.page-client .topbar-inner {
 
 @media (max-width: 1280px) {
   .console {
-    grid-template-columns: minmax(280px, 22rem) minmax(0, 1fr);
+    grid-template-columns: minmax(280px, 21rem) minmax(0, 1fr);
   }
 
   .console-side {

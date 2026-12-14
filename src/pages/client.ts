@@ -205,7 +205,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
   let outputId = loadSetting<string>('client.outputId', '');
 
   let state: ClientState = 'idle';
-  let stationName = 'Station';
+  let stationName = t('Station');
   let serialReady = false;
   let stationKeyed = false;
   let squelchOpen = false;
@@ -813,7 +813,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       if (dataChannel !== channel) return;
       dataChannel = null;
       if (state === 'live' || state === 'linking') {
-        beginReconnect('The peer connection closed.');
+        beginReconnect(t('The peer connection closed.'));
       }
       updatePttUi();
     });
