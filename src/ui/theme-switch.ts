@@ -19,7 +19,7 @@ const OPTIONS: Array<{ value: ThemePreference; label: () => string; icon: IconNa
  */
 export function themeSwitch(): HTMLElement {
   const group = el('div', {
-    class: 'theme-switch',
+    class: 'theme-switch segmented',
     attrs: { role: 'group', 'aria-label': t('Color theme') },
   });
   const buttons = new Map<ThemePreference, HTMLButtonElement>();

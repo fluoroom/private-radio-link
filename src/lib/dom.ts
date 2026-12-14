@@ -5,7 +5,6 @@ type EventHandlers = {
 export interface ElOptions {
   class?: string;
   text?: string;
-  html?: string;
   attrs?: Record<string, string | number | boolean | null | undefined>;
   dataset?: Record<string, string>;
   style?: Record<string, string>;
@@ -14,7 +13,7 @@ export interface ElOptions {
   [attribute: string]: unknown;
 }
 
-const OPTION_KEYS = new Set(['class', 'text', 'html', 'attrs', 'dataset', 'style', 'on']);
+const OPTION_KEYS = new Set(['class', 'text', 'attrs', 'dataset', 'style', 'on']);
 
 export type Child = Node | string | number | null | undefined | false;
 
@@ -28,7 +27,6 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 
   if (options.class) node.className = options.class;
   if (options.text !== undefined) node.textContent = options.text;
-  if (options.html !== undefined) node.innerHTML = options.html;
 
   if (options.attrs) {
     for (const [name, value] of Object.entries(options.attrs)) {

@@ -1,176 +1,94 @@
 import { el } from '../lib/dom';
 import { t } from '../lib/i18n';
 import { icon } from '../lib/icons';
-import { brand } from '../ui/chrome';
+import { brand, siteFooter, topbar } from '../ui/chrome';
 import { themeSwitch } from '../ui/theme-switch';
 
-function modeCard(options: {
-  href: string;
-  eyebrow: string;
-  title: string;
-  description: string;
-  iconName: 'radio' | 'phone';
-  meta: string[];
-  accent: 'teal' | 'amber';
-  cta: string;
-}): HTMLAnchorElement {
-  return el(
-    'a',
-    { class: `mode-card mode-card-${options.accent}`, href: options.href },
-    [
-      el('div', { class: 'mode-card-top' }, [
-        el('span', { class: 'mode-icon' }, [icon(options.iconName)]),
-        el('span', { class: 'mode-eyebrow', text: options.eyebrow }),
-      ]),
-      el('h2', { text: options.title }),
-      el('p', { class: 'mode-desc', text: options.description }),
-      el(
-        'div',
-        { class: 'mode-meta' },
-        options.meta.map((item) => el('span', { class: 'chip', text: item })),
-      ),
-      el('span', { class: 'mode-cta' }, [options.cta, icon('arrow')]),
-    ],
-  );
+function pathNode(title: string, detail: string, hub = false): HTMLElement {
+  return el('div', { class: hub ? 'sp-node sp-node-hub' : 'sp-node' }, [
+    el('strong', { text: title }),
+    el('span', { text: detail }),
+  ]);
+}
+
+function pathLink(text: string): HTMLElement {
+  return el('div', { class: 'sp-link' }, [el('span', { text })]);
+}
+
+function signalPath(): HTMLElement {
+  return el('figure', { class: 'signal-path', attrs: { 'aria-labelledby': 'signal-path-title' } }, [
+    el('figcaption', { id: 'signal-path-title', text: t('Where the audio goes') }),
+    pathNode(t('Phone'), t('Client page: microphone, speaker, talk button')),
+    pathLink(t('WebRTC audio in both directions, browser to browser')),
+    pathNode(t('Station computer'), t('Chrome or Edge with the station page open'), true),
+    pathLink(t('USB sound card for audio, serial RTS/DTR for PTT')),
+    pathNode(t('Radio'), t('Receiver audio out, transmitter audio in, PTT line')),
+    el('p', { class: 'sp-server' }, [
+      el('strong', { text: t('This server') }),
+      ' ',
+      t('delivers the page and relays the connection handshake. It never receives audio.'),
+    ]),
+  ]);
+}
+
+function needsList(items: string[]): HTMLUListElement {
+  return el('ul', { class: 'needs-list' }, items.map((item) => el('li', { text: item })));
 }
 
 export function mountHome(root: HTMLElement): () => void {
   document.title = t('Private Radio Link');
   document.body.className = 'page-home';
 
-  const node = el('div', { class: 'site-shell home-shell' }, [
-    el('header', { class: 'topbar' }, [
-      brand(),
-      el('div', { class: 'topbar-right' }, [
-        themeSwitch(),
-        el('span', { class: 'secure-pill' }, [
-          el('span', { class: 'dot dot-green' }),
-          t('peer-to-peer audio'),
-        ]),
-      ]),
-    ]),
-    el('main', { class: 'home-main' }, [
-      el('section', { class: 'hero' }, [
-        el('div', { class: 'hero-copy' }, [
-          el('p', { class: 'eyebrow' }, [t('YOUR RADIO, NO MIDDLEMAN')]),
-          el('h1', {}, [
-            t('Your radio,'),
-            el('br'),
-            el('span', { class: 'accent', text: t('in your pocket.') }),
-          ]),
-          el('p', { class: 'lede' }, [
-            t(
-              'A private push-to-talk bridge between the radio on your desk and the phone in your hand. Audio travels directly between the two browsers — never through this server.',
+  const node = el('div', { class: 'shell' }, [
+    topbar([brand()], [themeSwitch()]),
+    el('main', {}, [
+      el('section', { class: 'container home-intro' }, [
+        el('div', { class: 'home-copy' }, [
+          el('h1', { text: t('Your radio, from your phone.') }),
+          el('p', {
+            class: 'lede',
+            text: t(
+              'The station page runs in Chrome next to the radio and keys its PTT through a USB serial interface. The client page is a talk button you open on your phone from the station’s QR code.',
             ),
-          ]),
-          el('div', { class: 'hero-points' }, [
-            el('div', { class: 'hero-point' }, [
-              icon('wave'),
-              el('div', {}, [
-                el('strong', { text: t('Unsquelched-friendly') }),
-                el('span', { text: t('Adaptive noise detector for direct-discriminator audio.') }),
-              ]),
-            ]),
-            el('div', { class: 'hero-point' }, [
-              icon('signal'),
-              el('div', {}, [
-                el('strong', { text: t('One-time links') }),
-                el('span', { text: t('A fresh 128-bit room secret every time the station starts.') }),
-              ]),
-            ]),
-            el('div', { class: 'hero-point' }, [
-              icon('headphones'),
-              el('div', {}, [
-                el('strong', { text: t('No accounts, no cloud') }),
-                el('span', { text: t('Static files and signaling only. No audio is recorded or proxied.') }),
-              ]),
-            ]),
-          ]),
-          el('div', { class: 'hero-actions' }, [
-            el('a', { class: 'btn btn-primary btn-lg', href: '/station' }, [
-              t('Open station'),
-              icon('arrow'),
-            ]),
-            el('a', { class: 'btn btn-ghost btn-lg', href: '/client' }, [
-              t('Open client'),
-              icon('phone'),
-            ]),
-          ]),
-        ]),
-        el('div', { class: 'mode-grid' }, [
-          modeCard({
-            href: '/station',
-            eyebrow: t('DESKTOP CHROME'),
-            title: t('Station'),
-            description: t(
-              'Your radio, USB sound card and serial PTT interface. Share a QR and stay on the air.',
-            ),
-            iconName: 'radio',
-            meta: [t('Web Serial DTR/RTS'), t('Noise squelch'), t('QR link')],
-            accent: 'teal',
-            cta: t('Set up the station'),
           }),
-          modeCard({
-            href: '/client',
-            eyebrow: t('PHONE OR DESKTOP'),
-            title: t('Client'),
-            description: t(
-              'A clean push-to-talk screen with volume and mic gain. Scan the QR and talk.',
-            ),
-            iconName: 'phone',
-            meta: [t('Big PTT'), t('Volume + mic gain'), t('No install')],
-            accent: 'amber',
-            cta: t('Connect to a station'),
-          }),
-        ]),
-      ]),
-    ]),
-    el('section', { class: 'how-strip' }, [
-      el('div', { class: 'how-step' }, [
-        el('span', { class: 'step-num', text: '01' }),
-        el('div', {}, [
-          el('strong', { text: t('Station starts') }),
           el('p', {
             text: t(
-              'Choose the radio in/out devices, tune the noise squelch, connect serial PTT.',
+              'Phones join with a new secret link every session and take turns on the air. No accounts, no cloud, and nothing is recorded.',
             ),
           }),
+          el('div', { class: 'home-actions' }, [
+            el('a', { class: 'btn btn-primary btn-lg', href: '/station' }, [t('Open station'), icon('arrow')]),
+            el('a', { href: '/client' }, [t('I have a client link')]),
+          ]),
         ]),
+        signalPath(),
       ]),
-      el('div', { class: 'how-step' }, [
-        el('span', { class: 'step-num', text: '02' }),
-        el('div', {}, [
-          el('strong', { text: t('Share the QR') }),
-          el('p', {
-            text: t(
-              'The link contains a fresh secret room. Scan it from anywhere with HTTPS.',
-            ),
-          }),
-        ]),
-      ]),
-      el('div', { class: 'how-step' }, [
-        el('span', { class: 'step-num', text: '03' }),
-        el('div', {}, [
-          el('strong', { text: t('Hold to talk') }),
-          el('p', {
-            text: t(
-              'Opus audio goes browser-to-browser; the station keys your radio over serial.',
-            ),
-          }),
+      el('section', { class: 'home-needs', attrs: { 'aria-labelledby': 'needs-title' } }, [
+        el('div', { class: 'container' }, [
+          el('h2', { id: 'needs-title', text: t('What each side needs') }),
+          el('div', { class: 'needs-grid' }, [
+            el('div', {}, [
+              el('h3', { text: t('Station') }),
+              needsList([
+                t('Desktop Chrome or Edge. Web Serial is not available in Firefox or Safari.'),
+                t('A USB serial PTT interface wired to the radio’s PTT line, keyed with RTS, DTR or both.'),
+                t('A USB sound interface: receiver or discriminator audio in, transmitter audio out.'),
+                t('The page opened through your public HTTPS address, so the QR code works away from home.'),
+              ]),
+            ]),
+            el('div', {}, [
+              el('h3', { text: t('Client') }),
+              needsList([
+                t('A current Chrome, Edge, Firefox or Safari, on a phone or a computer.'),
+                t('HTTPS. Phones refuse camera and microphone access on plain HTTP.'),
+                t('The link or QR code from a running station. It stops working when the session ends.'),
+              ]),
+            ]),
+          ]),
         ]),
       ]),
     ]),
-    el('footer', { class: 'site-footer' }, [
-      el('span', { text: 'Private Radio Link' }),
-      el('span', { class: 'footer-sep', text: '·' }),
-      el('span', { text: t('No audio is proxied by this server.') }),
-      el('span', { class: 'footer-sep', text: '·' }),
-      el('a', {
-        href: 'https://github.com/fluoroom/private-radio-link',
-        target: '_blank',
-        rel: 'noreferrer',
-      }, ['GitHub']),
-    ]),
+    siteFooter(),
   ]);
 
   root.append(node);

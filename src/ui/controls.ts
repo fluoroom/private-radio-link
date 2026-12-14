@@ -1,5 +1,4 @@
 import { el } from '../lib/dom';
-import { icon, type IconName } from '../lib/icons';
 
 export interface RangeFieldOptions {
   id: string;
@@ -11,7 +10,6 @@ export interface RangeFieldOptions {
   min: number;
   max: number;
   step: number;
-  iconName?: IconName;
 }
 
 export interface RangeField {
@@ -27,11 +25,9 @@ export interface RangeField {
  * never resize the track under the user's thumb.
  */
 export function rangeField(options: RangeFieldOptions): RangeField {
-  const label = el(
-    'label',
-    { id: options.labelId, class: 'range-label', attrs: { for: options.id } },
-    [options.iconName ? icon(options.iconName) : null, options.label],
-  );
+  const label = el('label', { id: options.labelId, class: 'range-label', attrs: { for: options.id } }, [
+    options.label,
+  ]);
   const output = el('output', {
     id: options.outputId,
     class: 'range-value',
@@ -40,7 +36,6 @@ export function rangeField(options: RangeFieldOptions): RangeField {
   });
   const input = el('input', {
     id: options.id,
-    class: 'range',
     type: 'range',
     attrs: {
       min: String(options.min),
@@ -49,27 +44,9 @@ export function rangeField(options: RangeFieldOptions): RangeField {
       value: String(options.value),
     },
   });
-  const field = el('div', { class: 'range-field' }, [
+  const field = el('div', { class: 'field range-field' }, [
     el('div', { class: 'range-head' }, [label, output]),
     input,
   ]);
   return { field, input, output, label };
-}
-
-export function syncRangeFill(input: HTMLInputElement): void {
-  const min = Number(input.min || 0);
-  const max = Number(input.max || 100);
-  const value = Number(input.value);
-  const percent = max > min ? ((value - min) / (max - min)) * 100 : 0;
-  input.style.setProperty('--range-fill', `${percent}%`);
-}
-
-/** Wire the visual track fill for every range in a page (once, after mounting). */
-export function initRangeFills(root: ParentNode): void {
-  for (const input of root.querySelectorAll<HTMLInputElement>('input[type="range"]')) {
-    const sync = () => syncRangeFill(input);
-    input.addEventListener('input', sync);
-    input.addEventListener('change', sync);
-    sync();
-  }
 }

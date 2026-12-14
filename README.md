@@ -8,7 +8,7 @@ EchoLink, but one station, one link, a small room, no accounts, and no audio tou
   and feeds the client's voice into the radio's TX input.
 - **Client mode** is a tidy mobile-first screen with a big push-to-talk button,
   volume and mic gain. Open it from a QR code.
-- **Theme:** Material light by default, with explicit **Auto / Dark / Light**
+- **Theme:** light by default, with explicit **Auto / Dark / Light**
   choices on every screen.
 - **Language:** Spanish when the browser prefers Spanish, English otherwise
   (`?lang=es` / `?lang=en` forces one). Every screen, status, error and toast is localized.
@@ -143,16 +143,17 @@ OS/browser and updates live when the system theme changes.
 
 ### Language and layout
 
-The interface is a simple Material-style site: self-hosted Roboto, white cards with
-light elevation, filled/outlined buttons, Material switches and sliders, one blue
-primary colour. There are no ambient glows; the only one is the client PTT while it
-is ready/transmitting.
+The interface is a plain instrument panel: self-hosted Bricolage Grotesque and Inter,
+one teal accent, red reserved for transmitting and errors, and status badges that use
+text and dot shape as well as colour. There are no gradients, glows or pulsing
+animations, and both themes meet WCAG AA contrast.
 
 The station is a 1600 px console that fits **1920 × 1080 without page or panel
-scrolling** (verified in Playwright); it is three columns at ≥1101 px (session · radio
-audio · PTT/transmit path) and a single column on tablets and phones. Home is a
-1160 px page; the client is a 620 px centred column on desktop and full-screen on a
-phone.
+scrolling** (verified in Playwright); it is three columns at ≥1281 px (session · radio
+audio · PTT interface and client audio), two on smaller laptops and one on phones.
+The receiver meter shows the level with the learned floor and squelch threshold
+marked on a dBFS scale. The client is full-screen on a phone and a narrow centred
+column on desktop.
 
 Controls use a fixed-width value readout above a full-width slider, so changing
 `3 ms` to `25 ms` (or `75` to `100`) never resizes the track under your finger. Touch
@@ -273,8 +274,9 @@ available or permission is denied, paste the full link instead. Opening the post
 
 1. Tap **Connect** (this is also the gesture browsers require for audio/mic).
 2. Allow microphone access.
-3. Hold the big button to talk, release to listen. The ring shows received audio
-   level and turns red while transmitting.
+3. Hold the big button to talk, release to listen. The **Receive** bar above it shows
+   the received audio level; the button turns red and shows a timer while
+   transmitting.
 4. Controls are deliberately just **Volume** (received radio audio) and **Mic gain**
    (your transmitted voice). The station already band-passes the receiver, so the
    client has no voice-filter presets or noise reduction to configure.
@@ -361,8 +363,8 @@ reverse proxy) handle HTTPS.
 ## Security and privacy
 
 - Links use 128-bit random room tokens. The station creates a new room each session.
-- No accounts, database, analytics, remote fonts, or CDN scripts. Roboto is self-hosted and the QR is
-  generated locally in the browser.
+- No accounts, database, analytics, remote fonts, or CDN scripts. Bricolage Grotesque
+  and Inter are self-hosted and the QR is generated locally in the browser.
 - Your server relays signaling only. It does not terminate, record, or inspect audio.
 - WebRTC is direct by default and ICE candidate exchange can reveal peer IP
   addresses. TURN relays media through the TURN provider when direct fails, but this
@@ -480,7 +482,7 @@ station's low-pass (default 3.5 kHz), not by the sample rate.
 
 Opus is capped with `maxaveragebitrate` in the SDP fmtp line, on the local offer
 (station uplink) and answer (client uplink). The cap is selectable — **Voice
-bitrate** in the station's Radio audio panel and in the client settings — with
+bitrate** in the station's Client audio panel and in the client settings — with
 options 12/16/20/24/32/40/48/64 kbps and a default of **32 kbps**. A change applies
 to the next connection.
 

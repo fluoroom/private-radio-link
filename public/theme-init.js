@@ -13,7 +13,7 @@
     document.documentElement.setAttribute('data-theme', theme);
     document.documentElement.style.colorScheme = theme;
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme === 'light' ? '#f2f6f3' : '#070b0d');
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#f8fafc' : '#0f1419');
 
     // Set the document language before first paint so screen readers and font
     // fallback do not start in the wrong language. initI18n() repeats this.
@@ -31,6 +31,6 @@
       : languages.some(function (language) { return /^es\b/i.test(language); });
     document.documentElement.lang = spanish ? 'es' : 'en';
   } catch (error) {
-    /* The classic light scheme is the safe default if storage is unavailable. */
+    /* Without a data-theme attribute the stylesheet falls back to the light tokens. */
   }
 })();

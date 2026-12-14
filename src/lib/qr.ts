@@ -7,8 +7,8 @@ export async function renderQr(canvas: HTMLCanvasElement, text: string): Promise
     margin: 2,
     errorCorrectionLevel: 'M',
     color: {
-      dark: '#07110d',
-      light: '#eafff4',
+      dark: '#0f172a',
+      light: '#ffffff',
     },
   });
   // The library writes a fixed 640 px inline size; let the layout scale it.

@@ -1,19 +1,24 @@
 import { el } from '../lib/dom';
 import { t } from '../lib/i18n';
-import { brand } from '../ui/chrome';
+import { brand, siteFooter, topbar } from '../ui/chrome';
+import { themeSwitch } from '../ui/theme-switch';
 
 export function mountNotFound(root: HTMLElement): () => void {
   document.title = t('Not found — Private Radio Link');
-  document.body.className = 'page-home';
+  document.body.className = 'page-simple';
   root.append(
-    el('div', { class: 'site-shell simple-shell' }, [
-      el('header', { class: 'topbar' }, [brand()]),
-      el('main', { class: 'simple-main' }, [
-        el('p', { class: 'eyebrow', text: '404' }),
-        el('h1', { text: t('That link is not a thing.') }),
-        el('p', { class: 'lede', text: t('Check the address, or head back and choose a mode.') }),
-        el('a', { class: 'btn btn-primary', href: '/' }, [t('Back to start')]),
+    el('div', { class: 'shell' }, [
+      topbar([brand()], [themeSwitch()]),
+      el('main', { class: 'container simple-main' }, [
+        el('h1', { text: t('Nothing at this address') }),
+        el('p', {
+          text: t(
+            'Client links look like /c/ followed by a long code, and they stop working when the station ends its session. Check the address, or ask the station for a fresh QR code.',
+          ),
+        }),
+        el('a', { class: 'btn btn-primary', href: '/' }, [t('Back to the start page')]),
       ]),
+      siteFooter(),
     ]),
   );
   return () => undefined;

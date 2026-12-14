@@ -7,9 +7,9 @@ import { loadSetting, saveSetting } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { keepScreenAwake } from '../lib/wake-lock';
 import { cameraErrorMessage, startQrScanner, type QrScannerHandle } from '../lib/qr-scan';
-import { brand } from '../ui/chrome';
+import { brand, siteFooter, topbar } from '../ui/chrome';
 import { themeSwitch } from '../ui/theme-switch';
-import { initRangeFills, rangeField, syncRangeFill } from '../ui/controls';
+import { rangeField } from '../ui/controls';
 import { ClientAudio } from '../lib/audio/client-audio';
 import { DEFAULT_MIC_GAIN, DEFAULT_VOLUME } from '../lib/audio/constants';
 import { friendlyMediaError, listAudioDevices } from '../lib/audio/station-audio';
@@ -65,13 +65,10 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
   const scanStatus = el('p', { id: 'scan-status', class: 'scan-status' }, [
     t('Point the camera at the QR on the station screen.'),
   ]);
-  const scanButton = el('button', { id: 'scan-start', class: 'btn btn-ghost', type: 'button' }, [
-    t('Use camera'),
-  ]);
+  const scanButton = el('button', { id: 'scan-start', class: 'btn', type: 'button' }, [t('Use camera')]);
   const scanCard = el('div', { id: 'scan-card', class: 'scan-card' }, [
-    el('div', { class: 'scan-frame' }, [video, el('div', { class: 'scan-reticle' })]),
-    scanStatus,
-    scanButton,
+    el('div', { class: 'scan-frame' }, [video, el('div', { class: 'scan-reticle', attrs: { 'aria-hidden': 'true' } })]),
+    el('div', { class: 'scan-foot' }, [scanStatus, scanButton]),
   ]);
 
   const input = el('input', {
@@ -82,17 +79,31 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
     spellcheck: 'false',
     placeholder: 'https://radio.example.com/c/…',
     value: prefill,
-    attrs: { 'aria-label': t('Client link or room code') },
+    attrs: { 'aria-describedby': 'link-error link-hint', 'aria-invalid': error ? 'true' : null },
   });
   const errorNode = el(
     'p',
-    { class: 'form-error', hidden: !error, attrs: { role: 'alert' } },
+    { id: 'link-error', class: 'field-error', hidden: !error, attrs: { role: 'alert' } },
     [error],
   );
-  const form = el('form', { class: 'link-form' }, [
-    input,
-    el('button', { class: 'btn btn-primary', type: 'submit' }, [t('Open link')]),
+  const form = el('form', { class: 'link-form', novalidate: true }, [
+    el('label', { class: 'field-label', for: 'link-input', text: t('Client link or room code') }),
+    el('div', { class: 'input-row' }, [
+      input,
+      el('button', { class: 'btn btn-primary', type: 'submit' }, [t('Open link')]),
+    ]),
+    errorNode,
   ]);
+
+  const showError = (message: string) => {
+    errorNode.textContent = message;
+    errorNode.hidden = !message;
+    if (message) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+  };
+  input.addEventListener('input', () => {
+    if (!errorNode.hidden) showError('');
+  });
 
   let scanner: QrScannerHandle | null = null;
   let starting = false;
@@ -136,42 +147,32 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
     event.preventDefault();
     const room = extractRoom(input.value);
     if (!room) {
-      errorNode.textContent = t(
-        'That does not look like a Private Radio Link client URL. Paste the full link or scan the QR.',
-      );
-      errorNode.hidden = false;
+      showError(t('That does not look like a Private Radio Link client URL. Paste the full link or scan the QR.'));
       input.focus();
       return;
     }
     window.location.href = clientPath(room);
   });
 
-  const page = el('div', { class: 'site-shell client-shell' }, [
-    el('header', { class: 'client-topbar' }, [
-      brand(true),
-      el('div', { class: 'topbar-right' }, [
-        themeSwitch(),
-        el('a', { class: 'topbar-link', href: '/' }, [t('Home')]),
-      ]),
-    ]),
+  const page = el('div', { class: 'shell' }, [
+    topbar([brand(true)], [themeSwitch()]),
     el('main', { class: 'join-main' }, [
-      el('div', { class: 'join-card' }, [
-        el('div', { class: 'join-mark' }, [icon('link')]),
-        el('p', { class: 'eyebrow', text: t('CLIENT MODE') }),
-        el('h1', {}, [t('Scan the station QR')]),
-        el('p', { class: 'join-copy' }, [
-          t('Point the camera at the QR shown in Station mode. Links contain a private one-time room.'),
-        ]),
-        scanCard,
-        el('div', { class: 'scan-divider' }, [el('span', {}, [t('or paste the link')])]),
-        form,
-        errorNode,
-        el('p', { class: 'hint' }, [
-          t('The phone needs HTTPS for camera and microphone access. Audio connects directly between browsers; this server only relays signaling.'),
-        ]),
-        el('a', { class: 'text-link', href: '/' }, [t('Back to mode chooser')]),
+      el('h1', {}, [t('Scan the station QR')]),
+      el('p', { class: 'join-copy' }, [
+        t('Point the camera at the QR shown in Station mode. Links contain a private one-time room.'),
       ]),
+      scanCard,
+      form,
+      el('p', {
+        id: 'link-hint',
+        class: 'hint',
+        text: t(
+          'The phone needs HTTPS for camera and microphone access. Audio connects directly between browsers; this server only relays signaling.',
+        ),
+      }),
+      el('a', { href: '/' }, [t('Back to the start page')]),
     ]),
+    siteFooter(),
   ]);
 
   root.append(page);
@@ -228,7 +229,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
   let pathTimer: number | null = null;
   let releaseWake: (() => void) | null = null;
 
-  const page = el('div', { class: 'site-shell client-shell' }, [
+  const page = el('div', { class: 'shell' }, [
     buildTopbar(),
     buildJoinScreen(),
     buildControlScreen(),
@@ -273,7 +274,6 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     disconnectButton: $<HTMLButtonElement>('#disconnect-btn'),
   };
 
-  initRangeFills(page);
   const audio = new ClientAudio(handleRxLevel);
   audio.setVolume(volume);
   audio.setMicGain(micGain);
@@ -285,75 +285,73 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
   refreshDeviceSelects();
 
   function buildTopbar(): HTMLElement {
-    return el('header', { class: 'client-topbar' }, [
-      brand(true),
-      el('div', { class: 'topbar-right' }, [
-        el('span', {
-          id: 'connection-pill',
-          class: 'connection-pill state-idle',
-          attrs: { role: 'status', 'aria-live': 'polite' },
-        }, [
-          el('span', { class: 'dot' }),
-          el('span', { id: 'connection-text' }, [t('Not connected')]),
-        ]),
-        el('button', {
-          id: 'settings-btn',
-          class: 'icon-btn',
-          type: 'button',
-          attrs: { 'aria-label': t('Audio settings'), title: t('Audio settings') },
-          hidden: true,
-        }, [icon('gear')]),
+    return topbar([brand(true)], [
+      el('span', {
+        id: 'connection-pill',
+        class: 'connection-pill state-idle',
+        attrs: { role: 'status', 'aria-live': 'polite' },
+      }, [
+        el('span', { class: 'dot', attrs: { 'aria-hidden': 'true' } }),
+        el('span', { id: 'connection-text' }, [t('Not connected')]),
       ]),
+      el('button', {
+        id: 'settings-btn',
+        class: 'icon-btn',
+        type: 'button',
+        attrs: { 'aria-label': t('Audio settings'), title: t('Audio settings') },
+        hidden: true,
+      }, [icon('gear')]),
     ]);
   }
 
   function buildJoinScreen(): HTMLElement {
     return el('main', { id: 'join-screen', class: 'join-main' }, [
-      el('div', { class: 'join-card' }, [
-        el('div', { class: 'join-mark' }, [icon('radio')]),
-        el('p', { class: 'eyebrow', text: t('PRIVATE RADIO LINK') }),
-        el('h1', { id: 'join-title' }, [t('Connect to station')]),
-        el('p', { class: 'join-copy' }, [
-          t('One private room, one station, peer-to-peer audio. Your microphone is requested when you connect and stays muted until you hold PTT.'),
-        ]),
-        el('div', { class: 'join-room' }, [icon('link'), el('span', {}, [t('Peer-to-peer audio · secret room link')])]),
-        el('button', { id: 'connect-btn', class: 'btn btn-primary btn-block btn-lg', type: 'button' }, [
-          t('Connect'),
-        ]),
-        el('p', { id: 'join-status', class: 'join-status', attrs: { 'aria-live': 'polite' } }, [
-          t('Tap connect to request microphone access.'),
-        ]),
-        el('p', { id: 'join-error', class: 'form-error', hidden: true, attrs: { role: 'alert' } }),
-        el('p', { class: 'hint join-hint' }, [
-          t('Best in Chrome, Edge, Firefox or Safari over HTTPS. Headphones reduce acoustic feedback.'),
-        ]),
-        el('div', { class: 'theme-row' }, [
-          el('span', { class: 'theme-label' }, [t('THEME')]),
-          themeSwitch(),
-        ]),
+      el('h1', { id: 'join-title' }, [t('Connect to station')]),
+      el('p', {
+        class: 'join-copy',
+        text: t(
+          'Connecting asks for your microphone. It stays muted until you hold the talk button, and the audio goes directly between this browser and the station.',
+        ),
+      }),
+      el('button', { id: 'connect-btn', class: 'btn btn-primary btn-block btn-lg', type: 'button' }, [t('Connect')]),
+      el('p', { id: 'join-status', class: 'join-status', attrs: { role: 'status', 'aria-live': 'polite' } }, [
+        t('Tap connect to request microphone access.'),
       ]),
+      el('p', { id: 'join-error', class: 'form-error', hidden: true, attrs: { role: 'alert' } }),
+      el('ul', { class: 'join-notes' }, [
+        el('li', { text: t('Use headphones so the receiver audio does not feed back into your microphone.') }),
+        el('li', { text: t('Works in current Chrome, Edge, Firefox and Safari over HTTPS.') }),
+        el('li', { text: t('Keep this page in front while you talk. Switching away releases the talk button.') }),
+      ]),
+      el('div', { class: 'theme-row' }, [el('span', { text: t('Theme') }), themeSwitch()]),
     ]);
   }
 
   function buildControlScreen(): HTMLElement {
     return el('main', { id: 'control-screen', class: 'client-main', hidden: true }, [
-      el('section', { class: 'station-strip' }, [
+      el('section', { class: 'station-strip', attrs: { 'aria-label': t('Station') } }, [
         el('div', { class: 'station-ident' }, [
-          el('p', { class: 'label', text: t('CONNECTED TO') }),
+          el('p', { class: 'label', text: t('Connected to') }),
           el('h1', { id: 'client-station-name' }, [t('Station')]),
-          el('div', { class: 'radio-state' }, [
-            el('span', { id: 'radio-dot', class: 'dot dot-muted' }),
-            el('span', { id: 'radio-label', attrs: { 'aria-live': 'polite' } }, [
-              t('Waiting for radio status…'),
-            ]),
-            el('span', { id: 'signal-chip', class: 'signal-chip', hidden: true }, [t('SIGNAL')]),
+          el('p', { class: 'radio-state' }, [
+            el('span', { id: 'radio-dot', class: 'dot dot-muted', attrs: { 'aria-hidden': 'true' } }),
+            el('span', { id: 'radio-label', attrs: { 'aria-live': 'polite' } }, [t('Waiting for radio status…')]),
           ]),
         ]),
-        el('span', { id: 'conn-type', class: 'conn-type' }, ['—']),
+        el('div', { class: 'station-flags' }, [
+          el('span', { id: 'signal-chip', class: 'badge badge-live', hidden: true }, [
+            el('span', { class: 'badge-dot', attrs: { 'aria-hidden': 'true' } }),
+            el('span', { class: 'badge-text', text: t('Signal') }),
+          ]),
+          el('span', { id: 'conn-type', class: 'badge', attrs: { title: t('Media path') } }, ['—']),
+        ]),
       ]),
-      el('section', { class: 'ptt-zone' }, [
-        el('div', { id: 'ptt-wrap', class: 'ptt-wrap', style: { '--level': '0%' } }, [
-          el('div', { class: 'ptt-ring', attrs: { 'aria-hidden': 'true' } }),
+      el('section', { class: 'ptt-zone', attrs: { 'aria-label': t('Push to talk') } }, [
+        el('div', { id: 'ptt-wrap', class: 'ptt-wrap', style: { '--level': '0' } }, [
+          el('div', { class: 'rx-row', attrs: { 'aria-hidden': 'true' } }, [
+            el('span', { text: t('Receive') }),
+            el('div', { class: 'meter' }, [el('div', { class: 'meter-fill' })]),
+          ]),
           el('button', {
             id: 'ptt-button',
             class: 'ptt-button',
@@ -368,12 +366,11 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         ]),
         el('p', { id: 'ptt-hint', class: 'ptt-hint' }, [t('Connect to a station to start.')]),
       ]),
-      el('section', { class: 'controls-card' }, [
+      el('section', { class: 'controls-card', attrs: { 'aria-label': t('Audio controls') } }, [
         rangeField({
           id: 'volume-slider',
           outputId: 'volume-out',
           label: t('Volume'),
-          iconName: 'volume',
           value: volume,
           display: String(volume),
           min: 0,
@@ -384,7 +381,6 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
           id: 'mic-gain-slider',
           outputId: 'mic-gain-out',
           label: t('Mic gain'),
-          iconName: 'slider',
           value: micGain,
           display: `${micGain}%`,
           min: 0,
@@ -395,13 +391,18 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     ]);
   }
 
+  function fact(label: string, id: string | undefined, value: string): HTMLElement {
+    return el('div', {}, [el('dt', { text: label }), el('dd', { id, text: value })]);
+  }
+
   function buildSettingsDialog(): HTMLDialogElement {
-    return el('dialog', { id: 'settings-dialog', class: 'settings-dialog' }, [
+    return el('dialog', {
+      id: 'settings-dialog',
+      class: 'settings-dialog',
+      attrs: { 'aria-labelledby': 'settings-title' },
+    }, [
       el('div', { class: 'dialog-head' }, [
-        el('div', {}, [
-          el('p', { class: 'panel-kicker', text: t('AUDIO') }),
-          el('h2', {}, [t('Client settings')]),
-        ]),
+        el('h2', { id: 'settings-title', text: t('Audio settings') }),
         el('button', {
           id: 'settings-close',
           class: 'icon-btn',
@@ -411,49 +412,50 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       ]),
       el('div', { class: 'dialog-body' }, [
         el('label', { class: 'field' }, [
-          el('span', {}, [t('Microphone')]),
+          el('span', { text: t('Microphone') }),
           el('select', { id: 'mic-select' }, [el('option', { value: '' }, [t('System default')])]),
         ]),
         el('label', { class: 'field' }, [
-          el('span', {}, [t('Speaker / headphones')]),
+          el('span', { text: t('Speaker / headphones') }),
           el('select', { id: 'output-select' }, [el('option', { value: '' }, [t('System default')])]),
         ]),
         el('p', { id: 'output-note', class: 'hint', hidden: true }, [
           t('This browser does not support choosing an output device; audio uses the system route.'),
         ]),
         el('label', { class: 'field' }, [
-          el('span', {}, [t('Uplink bitrate')]),
-          el('select', { id: 'bitrate-select' }, OPUS_BITRATE_OPTIONS_KBPS.map((kbps) =>
-            el('option', { value: String(kbps) }, [`${kbps} kbps`]),
-          )),
+          el('span', { text: t('Uplink bitrate') }),
+          el(
+            'select',
+            { id: 'bitrate-select', attrs: { 'aria-describedby': 'bitrate-hint' } },
+            OPUS_BITRATE_OPTIONS_KBPS.map((kbps) => el('option', { value: String(kbps) }, [`${kbps} kbps`])),
+          ),
         ]),
-        el('p', { class: 'hint' }, [
-          t('Opus bitrate cap for your microphone; it applies on the next connect. The stream clock stays 48 kHz.'),
-        ]),
+        el('p', {
+          id: 'bitrate-hint',
+          class: 'hint',
+          text: t('Opus bitrate cap for your microphone; it applies on the next connect. The stream clock stays 48 kHz.'),
+        }),
         el('label', { class: 'switch' }, [
-          el('input', { id: 'dtx-toggle', type: 'checkbox' }),
-          el('span', { class: 'switch-track' }),
-          el('span', {}, [t('My DTX (silence suppression)')]),
+          el('input', { id: 'dtx-toggle', type: 'checkbox', attrs: { role: 'switch', 'aria-describedby': 'dtx-hint' } }),
+          el('span', { class: 'switch-track', attrs: { 'aria-hidden': 'true' } }),
+          el('span', { text: t('My DTX (silence suppression)') }),
         ]),
-        el('p', { class: 'hint' }, [
-          t('Stops sending voice frames during silence; applies on the next connection.'),
+        el('p', {
+          id: 'dtx-hint',
+          class: 'hint',
+          text: t('Stops sending voice frames during silence; applies on the next connection.'),
+        }),
+        el('div', { class: 'field' }, [el('span', { text: t('Theme') }), themeSwitch()]),
+        el('dl', { class: 'facts' }, [
+          fact(t('Station'), 'dialog-station', '—'),
+          fact(t('Media path'), 'path-value', t('Checking…')),
+          fact(t('Server'), undefined, t('Signaling only')),
         ]),
-        el('div', { class: 'field theme-field' }, [
-          el('span', {}, [t('Theme')]),
-          themeSwitch(),
-        ]),
-        el('div', { class: 'settings-facts' }, [
-          el('div', {}, [el('span', { text: t('Station') }), el('strong', { id: 'dialog-station' }, ['—'])]),
-          el('div', {}, [el('span', { text: t('Media path') }), el('strong', { id: 'path-value' }, [t('Checking…')])]),
-          el('div', {}, [el('span', { text: t('Server') }), el('strong', {}, [t('Signaling only')])]),
-        ]),
-        el('p', { class: 'hint' }, [
-          t('The microphone track is disabled whenever PTT is released.'),
-        ]),
+        el('p', { class: 'hint', text: t('The microphone track is disabled whenever PTT is released.') }),
       ]),
       el('div', { class: 'dialog-actions' }, [
         el('button', { id: 'disconnect-btn', class: 'btn btn-danger btn-sm', type: 'button' }, [t('Disconnect')]),
-        el('button', { class: 'btn btn-ghost btn-sm', type: 'button', attrs: { 'data-close': 'true' } }, [t('Done')]),
+        el('button', { class: 'btn btn-primary btn-sm', type: 'button', attrs: { 'data-close': 'true' } }, [t('Done')]),
       ]),
     ]);
   }
@@ -463,8 +465,6 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
     ui.volumeOut.textContent = String(volume);
     ui.micGain.value = String(micGain);
     ui.micGainOut.textContent = `${micGain}%`;
-    syncRangeFill(ui.volume);
-    syncRangeFill(ui.micGain);
   }
 
   function setConnection(text: string, tone: 'idle' | 'warn' | 'live' | 'error'): void {
@@ -540,7 +540,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
 
   function handleRxLevel(db: number): void {
     const percent = dbToPercent(db, -70, 0);
-    ui.pttWrap.style.setProperty('--level', `${percent.toFixed(1)}%`);
+    ui.pttWrap.style.setProperty('--level', (percent / 100).toFixed(3));
   }
 
   async function refreshDeviceSelects(): Promise<void> {
@@ -1090,7 +1090,7 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
       if (!peer || state !== 'live') return;
       void peer.connectionPath().then((path) => {
         if (state !== 'live') return;
-        ui.connType.textContent = path === 'direct' ? 'P2P' : path === 'relay' ? 'TURN' : '—';
+        ui.connType.textContent = path === 'direct' ? t('Direct') : path === 'relay' ? t('Via TURN') : '—';
         ui.pathValue.textContent =
           path === 'direct'
             ? t('Direct peer-to-peer')

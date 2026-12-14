@@ -13,9 +13,9 @@ import { t, plural } from '../lib/i18n';
 import { loadSetting, saveSetting } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { clientPath } from '../lib/router';
-import { brand, setBadge } from '../ui/chrome';
+import { badge, brand, setBadge, setMeter, siteFooter, topbar } from '../ui/chrome';
 import { themeSwitch } from '../ui/theme-switch';
-import { initRangeFills, rangeField, syncRangeFill } from '../ui/controls';
+import { rangeField } from '../ui/controls';
 import {
   SerialPtt,
   type SerialSettings,
@@ -292,32 +292,21 @@ export function mountStation(root: HTMLElement): () => void {
   let qrGeneration = 0;
   let cleaned = false;
 
-  const page = el('div', { class: 'site-shell station-shell' }, [
-    el('header', { class: 'topbar station-topbar' }, [
-      brand(),
-      el('div', { class: 'topbar-right' }, [
-        themeSwitch(),
-        el('span', { class: 'mode-tag' }, [t('STATION')]),
-        el('a', { class: 'topbar-link', href: '/' }, ['Exit']),
-      ]),
-    ]),
-    el('main', { class: 'station-grid' }, [
+  const page = el('div', { class: 'shell' }, [
+    topbar(
+      [brand(), el('h1', { class: 'topbar-page', text: t('Station') })],
+      [themeSwitch(), el('a', { class: 'topbar-link', href: '/' }, [t('Exit')])],
+      'station-topbar',
+    ),
+    el('main', { class: 'container console' }, [
       buildSessionPanel(),
       buildRadioPanel(),
-      buildPttPanel(),
-      buildTxPanel(),
+      el('div', { class: 'console-side' }, [buildPttPanel(), buildTxPanel()]),
     ]),
-    el('footer', { class: 'site-footer' }, [
-      el('span', { text: t('Media is peer-to-peer.') }),
-      el('span', { class: 'footer-sep', text: '·' }),
-      el('span', { text: t('This server only serves files and relays signaling.') }),
-      el('span', { class: 'footer-sep', text: '·' }),
-      el('span', { text: t('Audio is never proxied here.') }),
-    ]),
+    siteFooter(),
   ]);
 
   root.append(page);
-  initRangeFills(page);
 
   const $ = <T extends Element>(selector: string): T => must<T>(page, selector);
   const ui = {
@@ -333,6 +322,7 @@ export function mountStation(root: HTMLElement): () => void {
     openClient: $<HTMLAnchorElement>('#open-client'),
     endButton: $<HTMLButtonElement>('#btn-end'),
     linkBase: $<HTMLInputElement>('#link-base'),
+    linkBaseError: $<HTMLParagraphElement>('#link-base-error'),
     saveBase: $<HTMLButtonElement>('#btn-save-base'),
     linkWarning: $<HTMLParagraphElement>('#link-warning'),
     sessionState: $<HTMLElement>('#session-state'),
@@ -358,10 +348,10 @@ export function mountStation(root: HTMLElement): () => void {
     release: $<HTMLInputElement>('#gate-release'),
     releaseOut: $<HTMLOutputElement>('#release-out'),
     squelchPill: $<HTMLElement>('#squelch-pill'),
-    squelchFill: $<HTMLElement>('#squelch-fill'),
     floorMarker: $<HTMLElement>('#floor-marker'),
     thresholdMarker: $<HTMLElement>('#threshold-marker'),
     floorDb: $<HTMLElement>('#floor-db'),
+    thresholdDb: $<HTMLElement>('#threshold-db'),
     snrDb: $<HTMLElement>('#snr-db'),
     flatness: $<HTMLElement>('#flatness'),
     relearnButton: $<HTMLButtonElement>('#btn-relearn'),
@@ -455,104 +445,154 @@ export function mountStation(root: HTMLElement): () => void {
   }
 
 
+  function switchControl(id: string, label: string, options: { checked?: boolean; className?: string; title?: string } = {}): HTMLLabelElement {
+    return el('label', { class: options.className ? `switch ${options.className}` : 'switch', attrs: { title: options.title } }, [
+      el('input', { id, type: 'checkbox', checked: options.checked ?? false, attrs: { role: 'switch' } }),
+      el('span', { class: 'switch-track', attrs: { 'aria-hidden': 'true' } }),
+      el('span', { text: label }),
+    ]);
+  }
+
+  function checkControl(id: string, label: string, checked: boolean): HTMLLabelElement {
+    return el('label', { class: 'check' }, [
+      el('input', { id, type: 'checkbox', checked }),
+      el('span', { text: label }),
+    ]);
+  }
+
+  function selectField(label: string, select: HTMLSelectElement, id?: string): HTMLElement {
+    return el('label', { id, class: 'field' }, [el('span', { text: label }), select]);
+  }
+
+  function msOptions(values: readonly number[]): HTMLOptionElement[] {
+    return values.map((ms) => el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]));
+  }
+
+  function stat(label: string, valueId: string, options: { id?: string; labelId?: string; swatch?: string } = {}): HTMLElement {
+    return el('div', { id: options.id }, [
+      el('dt', { id: options.labelId }, [
+        options.swatch ? el('span', { class: `swatch ${options.swatch}`, attrs: { 'aria-hidden': 'true' } }) : null,
+        label,
+      ]),
+      el('dd', { id: valueId }, ['—']),
+    ]);
+  }
+
+  function meterScale(): HTMLElement {
+    return el(
+      'div',
+      { class: 'meter-scale', attrs: { 'aria-hidden': 'true' } },
+      [-80, -60, -40, -20, 0].map((db) =>
+        el('span', { style: { left: `${dbToPercent(db)}%` }, text: db === 0 ? '0 dBFS' : `\u2212${-db}` }),
+      ),
+    );
+  }
+
   function buildSessionPanel(): HTMLElement {
-    return el('section', { class: 'panel session-panel' }, [
+    return el('section', { class: 'panel session-panel', attrs: { 'aria-labelledby': 'session-title' } }, [
       el('div', { class: 'panel-head' }, [
-        el('div', {}, [
-          el('p', { class: 'panel-kicker', text: t('SHARE') }),
-          el('h2', {}, [t('Session')]),
-        ]),
-        el('span', { id: 'session-badge', class: 'badge badge-neutral' }, [
-          el('span', { class: 'badge-dot' }),
-          el('span', { class: 'badge-text', text: t('Off air') }),
-        ]),
+        el('h2', { id: 'session-title', text: t('Session') }),
+        badge(t('Off air'), 'neutral', 'session-badge'),
       ]),
-      el('div', { id: 'session-idle', class: 'session-idle' }, [
-        el('label', { class: 'field' }, [
-          el('span', {}, [t('Station name / callsign')]),
-          el('input', {
-            id: 'station-name',
-            type: 'text',
-            maxlength: '48',
-            autocomplete: 'off',
-            spellcheck: 'false',
-            placeholder: t('e.g. LU1ABC'),
-          }),
-        ]),
-        el('p', { class: 'panel-copy' }, [
-          t(
-            'Start the radio audio and publish a fresh one-time client link. The room secret is discarded when you end the session.',
-          ),
-        ]),
-        el('button', { id: 'btn-start', class: 'btn btn-primary btn-block btn-lg', type: 'button' }, [
-          t('Start station'),
-        ]),
-        el('p', { id: 'start-error', class: 'form-error', hidden: true, attrs: { role: 'alert' } }),
-        el('ul', { class: 'check-list' }, [
-          el('li', {}, [t('Chrome / Edge on desktop for Web Serial and device selection.')]),
-          el('li', {}, [t('Radio audio in/out through a USB sound interface.')]),
-          el('li', {}, [t('Open this page over your public HTTPS address before sharing.')]),
-        ]),
-      ]),
-      el('div', { id: 'session-live', class: 'session-live', hidden: true }, [
-        el('div', { class: 'qr-card' }, [
-          el('canvas', {
-            id: 'qr-canvas',
-            attrs: { role: 'img', 'aria-label': t('QR code with the client link') },
-          }),
-          el('span', { class: 'qr-label', text: t('SCAN TO CONNECT') }),
-        ]),
-        el('p', { id: 'link-warning', class: 'inline-warning', hidden: true }),
-        el('div', { class: 'link-row' }, [
-          el('code', { id: 'client-url' }),
-          el('button', {
-            id: 'btn-copy',
-            class: 'icon-btn',
-            type: 'button',
-            attrs: { title: t('Copy client link'), 'aria-label': t('Copy client link') },
-          }, [icon('copy')]),
-        ]),
-        el('div', { class: 'session-actions' }, [
-          el('a', {
-            id: 'open-client',
-            class: 'btn btn-ghost btn-sm',
-            href: '#',
-            target: '_blank',
-            rel: 'noopener',
-          }, [t('Test client')]),
-          el('button', { id: 'btn-end', class: 'btn btn-danger btn-sm', type: 'button' }, [
-            t('End session'),
-          ]),
-        ]),
-        el('details', { class: 'link-settings' }, [
-          el('summary', {}, [t('Link settings')]),
+      el('div', { id: 'session-idle' }, [
+        el('div', { class: 'panel-section' }, [
           el('label', { class: 'field' }, [
-            el('span', {}, [t('Public base URL')]),
+            el('span', { text: t('Station name / callsign') }),
             el('input', {
-              id: 'link-base',
-              type: 'url',
-              placeholder: 'https://radio.example.com',
+              id: 'station-name',
+              type: 'text',
+              maxlength: '48',
               autocomplete: 'off',
               spellcheck: 'false',
+              placeholder: t('e.g. LU1ABC'),
             }),
           ]),
-          el('p', { class: 'hint' }, [
-            t(
-              'Leave empty to use this page’s origin. Set it if you are configuring the station from localhost but phones use your Cloudflare hostname.',
+          el('p', {
+            class: 'hint',
+            text: t(
+              'Start the radio audio and publish a fresh one-time client link. The room secret is discarded when you end the session.',
             ),
+          }),
+          el('button', { id: 'btn-start', class: 'btn btn-primary btn-block btn-lg', type: 'button' }, [
+            t('Start station'),
           ]),
-          el('button', { id: 'btn-save-base', class: 'btn btn-ghost btn-sm', type: 'button' }, [
-            t('Apply base URL'),
+          el('p', { id: 'start-error', class: 'form-error', hidden: true, attrs: { role: 'alert' } }),
+        ]),
+        el('div', { class: 'panel-section' }, [
+          el('h3', { class: 'section-title', text: t('Before you start') }),
+          el('ul', { class: 'plain-list' }, [
+            el('li', { text: t('Chrome / Edge on desktop for Web Serial and device selection.') }),
+            el('li', { text: t('Radio audio in/out through a USB sound interface.') }),
+            el('li', { text: t('Open this page over your public HTTPS address before sharing.') }),
           ]),
         ]),
-        el('div', {
-          class: 'session-state-box',
-          attrs: { role: 'status', 'aria-live': 'polite' },
-        }, [
-          el('span', { id: 'session-dot', class: 'dot dot-amber' }),
-          el('div', {}, [
-            el('strong', { id: 'session-state' }, [t('Connecting…')]),
-            el('span', { id: 'session-detail' }, [t('Preparing the signaling room.')]),
+      ]),
+      el('div', { id: 'session-live', hidden: true }, [
+        el('div', { class: 'panel-section' }, [
+          el('div', { class: 'session-state', attrs: { role: 'status', 'aria-live': 'polite' } }, [
+            el('span', { id: 'session-dot', class: 'dot dot-amber', attrs: { 'aria-hidden': 'true' } }),
+            el('div', {}, [
+              el('strong', { id: 'session-state' }, [t('Connecting…')]),
+              el('span', { id: 'session-detail' }, [t('Preparing the signaling room.')]),
+            ]),
+          ]),
+        ]),
+        el('div', { class: 'panel-section' }, [
+          el('div', { class: 'qr' }, [
+            el('div', { class: 'qr-tile' }, [
+              el('canvas', {
+                id: 'qr-canvas',
+                attrs: { role: 'img', 'aria-label': t('QR code with the client link') },
+              }),
+            ]),
+            el('p', { text: t('Scan it with the phone’s camera, or send the link below.') }),
+          ]),
+          el('p', { id: 'link-warning', class: 'callout', hidden: true }),
+          el('div', { class: 'link-row' }, [
+            el('code', { id: 'client-url' }),
+            el('button', {
+              id: 'btn-copy',
+              class: 'icon-btn',
+              type: 'button',
+              attrs: { title: t('Copy client link'), 'aria-label': t('Copy client link') },
+            }, [icon('copy')]),
+          ]),
+          el('div', { class: 'button-row' }, [
+            el('a', {
+              id: 'open-client',
+              class: 'btn btn-sm',
+              href: '#',
+              target: '_blank',
+              rel: 'noopener',
+            }, [t('Test client')]),
+            el('button', { id: 'btn-end', class: 'btn btn-danger btn-sm', type: 'button' }, [t('End session')]),
+          ]),
+        ]),
+        el('div', { class: 'panel-section' }, [
+          el('details', { class: 'link-settings' }, [
+            el('summary', { text: t('Link settings') }),
+            el('div', { class: 'field-stack' }, [
+              el('label', { class: 'field' }, [
+                el('span', { text: t('Public base URL') }),
+                el('input', {
+                  id: 'link-base',
+                  type: 'url',
+                  placeholder: 'https://radio.example.com',
+                  autocomplete: 'off',
+                  spellcheck: 'false',
+                  attrs: { 'aria-describedby': 'link-base-error link-base-hint' },
+                }),
+              ]),
+              el('p', { id: 'link-base-error', class: 'field-error', hidden: true }),
+              el('p', {
+                id: 'link-base-hint',
+                class: 'hint',
+                text: t(
+                  'Leave empty to use this page’s origin. Set it if you are configuring the station from localhost but phones use your Cloudflare hostname.',
+                ),
+              }),
+              el('button', { id: 'btn-save-base', class: 'btn btn-sm', type: 'button' }, [t('Apply base URL')]),
+            ]),
           ]),
         ]),
       ]),
@@ -626,336 +666,264 @@ export function mountStation(root: HTMLElement): () => void {
       step: 5,
     });
 
-    return el('section', { class: 'panel radio-panel' }, [
+    const relearnOptions = [
+      ['0', t('Off — drift only')],
+      ['0.25', t('Every 0.25 s')],
+      ['0.5', t('Every 0.5 s')],
+      ['1', t('Every 1 s')],
+      ['2', t('Every 2 s')],
+      ['5', t('Every 5 s')],
+      ['10', t('Every 10 s')],
+      ['30', t('Every 30 s')],
+      ['60', t('Every 60 s')],
+    ].map(([value, text]) => el('option', { value }, [text]));
+
+    const timingDialog = el('dialog', {
+      id: 'timing-dialog',
+      class: 'settings-dialog settings-dialog-wide',
+      attrs: { 'aria-labelledby': 'timing-title' },
+    }, [
+      el('div', { class: 'dialog-head' }, [
+        el('h2', { id: 'timing-title', text: t('Detection and timing') }),
+        el('button', {
+          id: 'timing-close',
+          class: 'icon-btn',
+          type: 'button',
+          attrs: { 'aria-label': t('Close timing settings') },
+        }, [icon('x')]),
+      ]),
+      el('div', { class: 'dialog-body' }, [
+        el('div', { id: 'squelch-relearn-grid', class: 'field-row' }, [
+          selectField(t('Relearn floor'), el('select', { id: 'relearn-seconds' }, relearnOptions)),
+          flatness.field,
+        ]),
+        el('div', { class: 'field-row field-row-3' }, [
+          selectField(
+            t('Hold floor after PTT'),
+            el(
+              'select',
+              { id: 'ptt-hold' },
+              PTT_HOLD_OPTIONS.map((seconds) =>
+                el('option', { value: String(seconds) }, [seconds === 0 ? t('Off') : `${seconds} s`]),
+              ),
+            ),
+            'ptt-hold-row',
+          ),
+          selectField(t('Look-ahead while squelch closed'), el('select', { id: 'lookahead' }, msOptions(LOOKAHEAD_OPTIONS_MS))),
+          selectField(t('Look-ahead while squelch open'), el('select', { id: 'open-lookahead' }, msOptions(LOOKAHEAD_OPTIONS_MS))),
+        ]),
+        el('div', { class: 'field-row' }, [attack.field, release.field]),
+        el('p', {
+          class: 'hint',
+          text: t(
+            'The closed look-ahead catches the start of a transmission; the open value applies while the gate is passing audio.',
+          ),
+        }),
+        el('p', { id: 'squelch-hint', class: 'hint' }, [autoSquelchHint()]),
+      ]),
+      el('div', { class: 'dialog-actions' }, [
+        el('button', { class: 'btn btn-primary btn-sm', type: 'button', attrs: { 'data-close-timing': 'true' } }, [
+          t('Done'),
+        ]),
+      ]),
+    ]);
+
+    return el('section', { class: 'panel radio-panel', attrs: { 'aria-labelledby': 'radio-title' } }, [
       el('div', { class: 'panel-head' }, [
-        el('div', {}, [
-          el('p', { class: 'panel-kicker', text: t('AUDIO') }),
-          el('h2', {}, [t('Radio audio')]),
-        ]),
-        el('span', { id: 'audio-badge', class: 'badge badge-neutral' }, [
-          el('span', { class: 'badge-dot' }),
-          el('span', { class: 'badge-text', text: t('Stopped') }),
-        ]),
+        el('h2', { id: 'radio-title', text: t('Radio audio') }),
+        badge(t('Stopped'), 'neutral', 'audio-badge'),
       ]),
-      el('p', { class: 'panel-copy' }, [
-        t('Pick the receiver and transmitter interfaces, then tune what the client hears.'),
-      ]),
-      el('div', { class: 'field-stack radio-devices' }, [
-        el('label', { class: 'field' }, [
-          el('span', {}, [t('Radio input (RX)')]),
-          el('select', { id: 'input-select', disabled: true }, [
-            el('option', { value: '' }, [t('Start station to list devices')]),
-          ]),
-        ]),
-        el('label', { class: 'field' }, [
-          el('span', {}, [t('Radio output (TX)')]),
-          el('select', { id: 'output-select', disabled: true }, [
-            el('option', { value: '' }, [t('Start station to list devices')]),
-          ]),
-        ]),
-      ]),
-      el('div', { class: 'meter-block' }, [
-        el('div', { class: 'meter-head' }, [
-          el('span', {}, [t('Receiver input')]),
-          el('span', { id: 'input-db', class: 'mono' }, ['—']),
-        ]),
-        el('div', { class: 'meter' }, [el('div', { id: 'input-fill', class: 'meter-fill fill-teal' })]),
-      ]),
-      el('div', { class: 'squelch-box filter-box' }, [
-        el('div', { class: 'row-between' }, [
-          el('span', { class: 'field-label' }, [t('Receiver filter')]),
-          el('span', { id: 'filter-summary', class: 'mono filter-summary' }, [
-            `${formatHz(inputFilters.highpassHz)} – ${formatHz(inputFilters.lowpassHz)}`,
-          ]),
-        ]),
-        el('div', { class: 'range-grid' }, [highpass.field, lowpass.field]),
-        el('p', { class: 'hint' }, [
-          t(
-            'Band-pass applied to the receiver audio before squelch and encoding. 12 kHz is full bandwidth at the 24 kHz voice rate; tighten it to reject hiss.',
+      el('div', { class: 'panel-section' }, [
+        el('div', { class: 'field-row' }, [
+          selectField(
+            t('Radio input (RX)'),
+            el('select', { id: 'input-select', disabled: true }, [
+              el('option', { value: '' }, [t('Start station to list devices')]),
+            ]),
+          ),
+          selectField(
+            t('Radio output (TX)'),
+            el('select', { id: 'output-select', disabled: true }, [
+              el('option', { value: '' }, [t('Start station to list devices')]),
+            ]),
           ),
         ]),
       ]),
-      el('div', { class: 'squelch-box' }, [
-        el('div', { class: 'row-between' }, [
-          el('label', { class: 'switch' }, [
-            el('input', { id: 'squelch-enabled', type: 'checkbox', checked: true }),
-            el('span', { class: 'switch-track' }),
-            el('span', {}, [t('Noise squelch')]),
+      el('div', { class: 'panel-section' }, [
+        el('div', { class: 'rx-head' }, [
+          el('div', {}, [
+            el('span', { class: 'readout-label', text: t('Receiver input') }),
+            el('span', { id: 'input-db', class: 'rx-level' }, ['—']),
           ]),
-          el('span', { id: 'squelch-pill', class: 'badge badge-neutral' }, [
-            el('span', { class: 'badge-dot' }),
-            el('span', { class: 'badge-text', text: '—' }),
+          el('div', { class: 'readout' }, [
+            el('span', { class: 'readout-label', text: t('Squelch gate') }),
+            badge('—', 'neutral', 'squelch-pill'),
           ]),
         ]),
-        el('div', { class: 'squelch-grid' }, [
-          el('label', { class: 'field' }, [
-            el('span', {}, [t('Mode')]),
+        el('div', { class: 'rx-meter' }, [
+          el('div', { class: 'meter meter-lg', attrs: { 'aria-hidden': 'true' } }, [
+            el('div', { id: 'input-fill', class: 'meter-fill' }),
+            el('span', { id: 'floor-marker', class: 'meter-marker marker-floor' }),
+            el('span', { id: 'threshold-marker', class: 'meter-marker marker-threshold' }),
+          ]),
+          meterScale(),
+        ]),
+        el('div', { class: 'stats-row' }, [
+          el('dl', { class: 'stats' }, [
+            stat(t('Floor'), 'floor-db', { id: 'floor-stat', swatch: 'marker-floor' }),
+            stat(t('Threshold'), 'threshold-db', { swatch: 'marker-threshold' }),
+            stat(t('SNR'), 'snr-db', { labelId: 'snr-label' }),
+            stat(t('Flatness'), 'flatness'),
+          ]),
+          el('button', { id: 'btn-relearn', class: 'text-btn', type: 'button' }, [t('Relearn floor')]),
+        ]),
+      ]),
+      el('div', { class: 'panel-section' }, [
+        el('div', { class: 'readout' }, [
+          el('span', { class: 'readout-label', text: t('Receiver filter') }),
+          el('span', { id: 'filter-summary', class: 'readout-value' }, [
+            `${formatHz(inputFilters.highpassHz)} – ${formatHz(inputFilters.lowpassHz)}`,
+          ]),
+        ]),
+        el('div', { class: 'field-row' }, [highpass.field, lowpass.field]),
+        el('p', {
+          class: 'hint',
+          text: t(
+            'Band-pass applied to the receiver audio before squelch and encoding. 12 kHz is full bandwidth at the 24 kHz voice rate; tighten it to reject hiss.',
+          ),
+        }),
+      ]),
+      el('div', { class: 'panel-section' }, [
+        switchControl('squelch-enabled', t('Noise squelch'), { checked: true }),
+        el('div', { class: 'field-row' }, [
+          selectField(
+            t('Mode'),
             el('select', { id: 'squelch-mode' }, [
               el('option', { value: 'auto' }, [t('Auto — track noise')]),
               el('option', { value: 'manual' }, [t('Manual — fixed level')]),
               el('option', { value: 'inverse' }, [t('Inverse — below level')]),
             ]),
-          ]),
+          ),
           threshold.field,
         ]),
-        el('button', {
-          id: 'btn-timing',
-          class: 'text-btn timing-open',
-          type: 'button',
-        }, [t('Detection and timing…')]),
-        el('dialog', { id: 'timing-dialog', class: 'settings-dialog timing-dialog' }, [
-          el('div', { class: 'dialog-head' }, [
-            el('div', {}, [
-              el('p', { class: 'panel-kicker', text: t('SQUELCH') }),
-              el('h2', {}, [t('Detection and timing')]),
-            ]),
-            el('button', {
-              id: 'timing-close',
-              class: 'icon-btn',
-              type: 'button',
-              attrs: { 'aria-label': t('Close timing settings') },
-            }, [icon('x')]),
-          ]),
-          el('div', { class: 'dialog-body' }, [
-            el('div', { id: 'squelch-relearn-grid', class: 'range-grid' }, [
-              el('label', { class: 'field' }, [
-                el('span', {}, [t('Relearn floor')]),
-                el('select', { id: 'relearn-seconds' }, [
-                  el('option', { value: '0' }, [t('Off — drift only')]),
-                  el('option', { value: '0.25' }, [t('Every 0.25 s')]),
-                  el('option', { value: '0.5' }, [t('Every 0.5 s')]),
-                  el('option', { value: '1' }, [t('Every 1 s')]),
-                  el('option', { value: '2' }, [t('Every 2 s')]),
-                  el('option', { value: '5' }, [t('Every 5 s')]),
-                  el('option', { value: '10' }, [t('Every 10 s')]),
-                  el('option', { value: '30' }, [t('Every 30 s')]),
-                  el('option', { value: '60' }, [t('Every 60 s')]),
-                ]),
-              ]),
-              flatness.field,
-            ]),
-            el('div', { class: 'range-grid timing-grid' }, [
-              el('div', { id: 'ptt-hold-row', class: 'field' }, [
-                el('span', {}, [t('Hold floor after PTT')]),
-                el(
-                  'select',
-                  { id: 'ptt-hold', attrs: { 'aria-label': t('Hold noise floor after PTT') } },
-                  PTT_HOLD_OPTIONS.map((seconds) =>
-                    el('option', { value: String(seconds) }, [
-                      seconds === 0 ? t('Off') : `${seconds} s`,
-                    ]),
-                  ),
-                ),
-              ]),
-              el('div', { class: 'field' }, [
-                el('span', {}, [t('Look-ahead while squelch closed')]),
-                el(
-                  'select',
-                  {
-                    id: 'lookahead',
-                    attrs: {
-                      'aria-label': t(
-                        'RX squelch look-ahead while the gate is closed, in milliseconds',
-                      ),
-                    },
-                  },
-                  LOOKAHEAD_OPTIONS_MS.map((ms) =>
-                    el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
-                  ),
-                ),
-              ]),
-              el('div', { class: 'field' }, [
-                el('span', {}, [t('Look-ahead while squelch open')]),
-                el(
-                  'select',
-                  {
-                    id: 'open-lookahead',
-                    attrs: {
-                      'aria-label': t(
-                        'RX squelch look-ahead while the gate is open, in milliseconds',
-                      ),
-                    },
-                  },
-                  LOOKAHEAD_OPTIONS_MS.map((ms) =>
-                    el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
-                  ),
-                ),
-              ]),
-            ]),
-            el('div', { class: 'range-grid' }, [attack.field, release.field]),
-            el('p', { class: 'hint' }, [
-              t(
-                'The closed look-ahead catches the start of a transmission; the open value applies while the gate is passing audio.',
-              ),
-            ]),
-            el('p', { id: 'squelch-hint', class: 'hint' }, [autoSquelchHint()]),
-
-          ]),
-          el('div', { class: 'dialog-actions' }, [
-            el('button', {
-              class: 'btn btn-ghost btn-sm',
-              type: 'button',
-              attrs: { 'data-close-timing': 'true' },
-            }, [t('Done')]),
-          ]),
-        ]),
-        el('div', { class: 'meter meter-squelch' }, [
-          el('div', { id: 'squelch-fill', class: 'meter-fill fill-green' }),
-          el('span', { id: 'floor-marker', class: 'meter-marker marker-floor', attrs: { title: t('Learned noise floor') } }),
-          el('span', { id: 'threshold-marker', class: 'meter-marker marker-threshold', attrs: { title: t('Squelch threshold') } }),
-        ]),
-        el('div', { class: 'meter-stats' }, [
-          el('span', { id: 'floor-stat' }, [t('floor'), ' ', el('b', { id: 'floor-db' }, ['—'])]),
-          el('span', {}, [
-            el('span', { id: 'snr-label' }, [`${t('SNR')} `]),
-            el('b', { id: 'snr-db' }, ['—']),
-          ]),
-          el('span', {}, [`${t('flatness')} `, el('b', { id: 'flatness' }, ['—'])]),
-          el('button', { id: 'btn-relearn', class: 'text-btn', type: 'button' }, [
-            t('Relearn floor'),
-          ]),
-        ]),
+        el('button', { id: 'btn-timing', class: 'text-btn', type: 'button' }, [t('Detection and timing…')]),
+        timingDialog,
       ]),
     ]);
   }
 
   function buildTxPanel(): HTMLElement {
-    return el('section', { class: 'panel tx-panel' }, [
+    return el('section', { class: 'panel tx-panel', attrs: { 'aria-labelledby': 'tx-title' } }, [
       el('div', { class: 'panel-head' }, [
-        el('div', {}, [
-          el('p', { class: 'panel-kicker', text: t('TRANSMIT PATH') }),
-          el('h2', {}, [t('Client audio')]),
+        el('h2', { id: 'tx-title', text: t('Client audio') }),
+        el('dl', { class: 'stats' }, [stat(t('Latency'), 'tx-latency')]),
+      ]),
+      el('div', { class: 'panel-section' }, [
+        el('div', { class: 'readout' }, [
+          el('span', { class: 'readout-label', text: t('Client → radio TX') }),
+          el('span', { id: 'tx-db', class: 'readout-value' }, ['—']),
+        ]),
+        el('div', { class: 'meter', attrs: { 'aria-hidden': 'true' } }, [
+          el('div', { id: 'tx-fill', class: 'meter-fill fill-tx' }),
         ]),
       ]),
-      el('div', { class: 'meter-block tx-meter' }, [
-        el('div', { class: 'meter-head' }, [
-          el('span', {}, [t('Client → radio TX')]),
-          el('span', { id: 'tx-db', class: 'mono' }, ['—']),
-        ]),
-        el('div', { class: 'meter' }, [el('div', { id: 'tx-fill', class: 'meter-fill fill-amber' })]),
-        el('div', { class: 'meter-stats' }, [
-          el('span', {}, [`${t('latency')} `, el('b', { id: 'tx-latency' }, ['—'])]),
-        ]),
-      ]),
-      el('div', { class: 'tx-controls' }, [
-        el('label', { class: 'field' }, [
-          el('span', {}, [t('Voice bitrate')]),
-          el('select', { id: 'bitrate-select' }, OPUS_BITRATE_OPTIONS_KBPS.map((kbps) =>
-            el('option', { value: String(kbps) }, [`${kbps} kbps`]),
-          )),
-        ]),
-        el('label', { class: 'field' }, [
-          el('span', {}, [t('PTT pre-roll')]),
-          el(
-            'select',
-            {
-              id: 'ptt-preroll',
-              attrs: {
-                'aria-label': t('PTT pre-roll in milliseconds'),
-                title: t(
-                  'Buffers client audio before the radio key. Separate from the RX squelch look-ahead.',
-                ),
+      el('div', { class: 'panel-section' }, [
+        el('div', { class: 'field-row' }, [
+          selectField(
+            t('Voice bitrate'),
+            el(
+              'select',
+              { id: 'bitrate-select' },
+              OPUS_BITRATE_OPTIONS_KBPS.map((kbps) => el('option', { value: String(kbps) }, [`${kbps} kbps`])),
+            ),
+          ),
+          selectField(
+            t('PTT pre-roll'),
+            el(
+              'select',
+              {
+                id: 'ptt-preroll',
+                attrs: {
+                  title: t('Buffers client audio before the radio key. Separate from the RX squelch look-ahead.'),
+                },
               },
-            },
-            PTT_PRE_ROLL_OPTIONS_MS.map((ms) =>
-              el('option', { value: String(ms) }, [ms === 0 ? t('Off') : `${ms} ms`]),
+              msOptions(PTT_PRE_ROLL_OPTIONS_MS),
             ),
           ),
         ]),
-      ]),
-      el('label', {
-        class: 'switch dtx-switch',
-        attrs: {
+        switchControl('dtx-toggle', t('Station DTX (silence suppression)'), {
+          className: 'dtx-switch',
           title: t('Stops sending voice frames during silence; applies on the next connection.'),
-        },
-      }, [
-        el('input', { id: 'dtx-toggle', type: 'checkbox' }),
-        el('span', { class: 'switch-track' }),
-        el('span', {}, [t('Station DTX (silence suppression)')]),
-      ]),
-      el('label', { class: 'switch monitor-switch' }, [
-        el('input', { id: 'monitor', type: 'checkbox' }),
-        el('span', { class: 'switch-track' }),
-        el('span', {}, [t('Monitor receiver on local speakers')]),
-      ]),
-      el('p', { class: 'hint' }, [
-        t('Use headphones when monitoring; speakers near the radio can feed back.'),
+        }),
+        switchControl('monitor', t('Monitor receiver on local speakers')),
+        el('p', { class: 'hint', text: t('Use headphones when monitoring; speakers near the radio can feed back.') }),
       ]),
     ]);
   }
 
   function buildPttPanel(): HTMLElement {
-    return el('section', { class: 'panel ptt-panel' }, [
+    return el('section', { class: 'panel ptt-panel', attrs: { 'aria-labelledby': 'ptt-panel-title' } }, [
       el('div', { class: 'panel-head' }, [
-        el('div', {}, [
-          el('p', { class: 'panel-kicker', text: t('SERIAL CONTROL') }),
-          el('h2', {}, [t('PTT')]),
-        ]),
-        el('span', { id: 'serial-badge', class: 'badge badge-neutral' }, [
-          el('span', { class: 'badge-dot' }),
-          el('span', { class: 'badge-text', text: t('Off') }),
-        ]),
+        el('h2', { id: 'ptt-panel-title', text: t('PTT interface') }),
+        badge(t('Off'), 'neutral', 'serial-badge'),
       ]),
-      el('div', {
-        class: 'ptt-status-box',
-        attrs: { role: 'status', 'aria-live': 'polite' },
-      }, [
-        el('span', { id: 'ptt-led', class: 'ptt-led' }),
-        el('div', { class: 'ptt-copy' }, [
-          el('strong', { id: 'ptt-title' }, [t('PTT unavailable')]),
-          el('span', { id: 'ptt-sub' }, [t('Connect serial PTT to enable the radio key.')]),
-        ]),
-      ]),
-      el('button', { id: 'btn-serial', class: 'btn btn-primary btn-block', type: 'button' }, [
-        t('Connect serial PTT'),
-      ]),
-      el('button', { id: 'btn-change-port', class: 'text-btn center', type: 'button' }, [
-        t('Choose another port'),
-      ]),
-      el('p', { id: 'serial-info', class: 'hint' }, [
-        t('RTS/DTR keying only — no CAT, no Hamlib, no data commands.'),
-      ]),
-      el('details', { class: 'serial-settings' }, [
-        el('summary', {}, [t('Serial settings')]),
-        el('div', { class: 'field-stack' }, [
-          el('label', { class: 'field' }, [
-            el('span', {}, [t('Baud rate')]),
-            el('input', { id: 'baud', type: 'number', min: '300', max: '921600', step: '300', value: '9600' }),
+      el('div', { class: 'panel-section' }, [
+        el('div', { class: 'ptt-state', attrs: { role: 'status', 'aria-live': 'polite' } }, [
+          el('span', { id: 'ptt-led', class: 'ptt-led', attrs: { 'aria-hidden': 'true' } }),
+          el('div', { class: 'ptt-copy' }, [
+            el('strong', { id: 'ptt-title' }, [t('PTT unavailable')]),
+            el('span', { id: 'ptt-sub' }, [t('Connect serial PTT to enable the radio key.')]),
           ]),
-          el('div', { class: 'field' }, [
-            el('span', {}, [t('Control lines')]),
-            el('div', { class: 'check-row' }, [
-              el('label', { class: 'check' }, [
-                el('input', { id: 'line-rts', type: 'checkbox', checked: true }),
-                el('span', {}, ['RTS']),
-              ]),
-              el('label', { class: 'check' }, [
-                el('input', { id: 'line-dtr', type: 'checkbox', checked: true }),
-                el('span', {}, ['DTR']),
-              ]),
-              el('label', { class: 'check' }, [
-                el('input', { id: 'invert', type: 'checkbox' }),
-                el('span', {}, [t('Active low (invert)')]),
+        ]),
+        el('button', { id: 'btn-serial', class: 'btn btn-primary btn-block', type: 'button' }, [
+          t('Connect serial PTT'),
+        ]),
+        el('button', { id: 'btn-change-port', class: 'text-btn', type: 'button' }, [t('Choose another port')]),
+        el('p', { id: 'serial-info', class: 'hint' }, [t('RTS/DTR keying only — no CAT, no Hamlib, no data commands.')]),
+        el('details', { class: 'serial-settings' }, [
+          el('summary', { text: t('Serial settings') }),
+          el('div', { class: 'field-stack' }, [
+            el('label', { class: 'field' }, [
+              el('span', { text: t('Baud rate') }),
+              el('input', {
+                id: 'baud',
+                type: 'number',
+                inputmode: 'numeric',
+                min: '300',
+                max: '921600',
+                step: '300',
+                value: '9600',
+              }),
+            ]),
+            el('fieldset', {}, [
+              el('legend', { text: t('Control lines') }),
+              el('div', { class: 'check-row' }, [
+                checkControl('line-rts', 'RTS', true),
+                checkControl('line-dtr', 'DTR', true),
+                checkControl('invert', t('Active low (invert)'), false),
               ]),
             ]),
-            el('p', { class: 'hint' }, [t('Disconnect serial PTT to change these settings.')]),
+            el('p', { class: 'hint', text: t('Disconnect serial PTT to change these settings.') }),
           ]),
         ]),
       ]),
-      el('button', { id: 'btn-test-ptt', class: 'btn btn-hold', type: 'button', disabled: true }, [
-        t('Hold to test PTT'),
-      ]),
-      el('p', { class: 'hint' }, [
-        t(
-          'Keys the selected control lines only while held. Disabled while a client is connected; the 3-minute TX watchdog protects the radio.',
-        ),
-      ]),
-      el('div', { class: 'safety-note' }, [
-        icon('alert'),
-        el('p', {}, [
-          t(
-            'Use a proper PTT interface or opto-isolation. Do not wire a radio PTT line directly to a USB serial adapter.',
+      el('div', { class: 'panel-section' }, [
+        el('button', { id: 'btn-test-ptt', class: 'btn btn-hold btn-block', type: 'button', disabled: true }, [
+          t('Hold to test PTT'),
+        ]),
+        el('p', {
+          class: 'hint',
+          text: t(
+            'Keys the selected control lines only while held. Disabled while a client is connected; the 3-minute TX watchdog protects the radio.',
           ),
+        }),
+        el('p', { class: 'callout' }, [
+          icon('alert'),
+          el('span', {
+            text: t(
+              'Use a proper PTT interface or opto-isolation. Do not wire a radio PTT line directly to a USB serial adapter.',
+            ),
+          }),
         ]),
       ]),
     ]);
@@ -1036,7 +1004,7 @@ export function mountStation(root: HTMLElement): () => void {
     ui.floorStat.hidden = isInverse;
     ui.floorMarker.hidden = isInverse;
     ui.relearnButton.hidden = isInverse;
-    ui.snrLabel.textContent = isInverse ? `${t('below thr')} ` : `${t('SNR')} `;
+    ui.snrLabel.textContent = isInverse ? t('Below threshold') : t('SNR');
     ui.squelchHint.textContent = isInverse ? inverseSquelchHint() : autoSquelchHint();
 
     ui.attack.value = String(squelchSettings.attackMs);
@@ -1046,9 +1014,6 @@ export function mountStation(root: HTMLElement): () => void {
     ui.releaseOut.textContent = `${squelchSettings.releaseMs} ms`;
     ui.release.disabled = !squelchSettings.enabled;
     applyRelearnControls();
-    for (const input of [ui.threshold, ui.attack, ui.release, ui.flatnessRelearn]) {
-      syncRangeFill(input);
-    }
     updateThresholdMarker();
   }
 
@@ -1060,7 +1025,7 @@ export function mountStation(root: HTMLElement): () => void {
     const percent = Math.round(squelchSettings.flatnessRelearn * 100);
     ui.flatnessRelearn.value = String(percent);
     ui.flatnessRelearn.disabled = relearnDisabled;
-    ui.flatnessOut.textContent = percent > 0 ? `${percent}%` : 'off';
+    ui.flatnessOut.textContent = percent > 0 ? `${percent}%` : t('off');
     ui.pttHold.value = String(squelchSettings.pttHoldSeconds);
     ui.pttHold.disabled = relearnDisabled;
     ui.relearnButton.disabled = relearnDisabled;
@@ -1080,8 +1045,6 @@ export function mountStation(root: HTMLElement): () => void {
     ui.inputHighpassOut.textContent = formatHz(inputFilters.highpassHz);
     ui.inputLowpassOut.textContent = formatHz(inputFilters.lowpassHz);
     ui.filterSummary.textContent = `${formatHz(inputFilters.highpassHz)} – ${formatHz(inputFilters.lowpassHz)}`;
-    syncRangeFill(ui.inputHighpass);
-    syncRangeFill(ui.inputLowpass);
   }
 
   function applyInputFilterChange(): void {
@@ -1118,12 +1081,11 @@ export function mountStation(root: HTMLElement): () => void {
 
   function handleMeter(meter: StationMeter): void {
     lastMeter = meter;
-    const levelPercent = dbToPercent(meter.levelDb);
-    ui.inputFill.style.width = `${levelPercent}%`;
+    setMeter(ui.inputFill, dbToPercent(meter.levelDb));
     ui.inputDb.textContent = formatDb(meter.levelDb);
-    ui.squelchFill.style.width = `${levelPercent}%`;
     const inverse = meter.mode === 'inverse';
     ui.floorDb.textContent = inverse ? '—' : formatDb(meter.floorDb);
+    ui.thresholdDb.textContent = meter.enabled ? formatDb(meter.thresholdDb) : '—';
     // Positive margin means the input is below the threshold: receiving.
     ui.snrDb.textContent = inverse
       ? formatDelta(meter.thresholdDb - meter.levelDb)
@@ -1163,7 +1125,7 @@ export function mountStation(root: HTMLElement): () => void {
   }
 
   function handleTxLevel(db: number): void {
-    ui.txFill.style.width = `${dbToPercent(db)}%`;
+    setMeter(ui.txFill, dbToPercent(db));
     ui.txDb.textContent = db <= -99 ? '—' : formatDb(db);
   }
 
@@ -1825,6 +1787,7 @@ export function mountStation(root: HTMLElement): () => void {
       connected ? (serialReady ? 'live' : 'error') : 'neutral',
     );
     ui.serialButton.textContent = connected ? t('Disconnect serial PTT') : t('Connect serial PTT');
+    ui.serialButton.classList.toggle('btn-primary', !connected);
     ui.serialButton.disabled = !SerialPtt.supported;
     ui.baud.disabled = connected;
     ui.lineRts.disabled = connected;
@@ -2030,11 +1993,11 @@ export function mountStation(root: HTMLElement): () => void {
     setBadge(ui.sessionBadge, t('Off air'), 'neutral');
     setSessionState(t('Waiting for a client'), 'idle', t('Share the QR or link. The room is live.'));
     setBadge(ui.squelchPill, '—', 'neutral');
-    ui.inputFill.style.width = '0%';
-    ui.squelchFill.style.width = '0%';
-    ui.txFill.style.width = '0%';
+    setMeter(ui.inputFill, 0);
+    setMeter(ui.txFill, 0);
     ui.inputDb.textContent = '—';
     ui.floorDb.textContent = '—';
+    ui.thresholdDb.textContent = '—';
     ui.snrDb.textContent = '—';
     ui.flatness.textContent = '—';
     ui.txDb.textContent = '—';
@@ -2069,25 +2032,33 @@ export function mountStation(root: HTMLElement): () => void {
   });
   ui.stationName.addEventListener('change', saveName);
 
+  function setLinkBaseError(message: string): void {
+    ui.linkBaseError.textContent = message;
+    ui.linkBaseError.hidden = !message;
+    if (message) ui.linkBase.setAttribute('aria-invalid', 'true');
+    else ui.linkBase.removeAttribute('aria-invalid');
+  }
+
   ui.linkBase.addEventListener('change', () => {
-    if (!ui.linkBase.value.trim()) return;
-    const normalized = normalizeBaseUrl(ui.linkBase.value);
-    if (!normalized) {
-      toast(t('Enter an http(s) base URL, or leave it empty for this origin.'), 'error');
-      ui.linkBase.value = storedBase;
-    }
+    const raw = ui.linkBase.value.trim();
+    setLinkBaseError(
+      raw && !normalizeBaseUrl(raw) ? t('Enter an http(s) base URL, or leave it empty for this origin.') : '',
+    );
   });
   ui.saveBase.addEventListener('click', () => {
     const raw = ui.linkBase.value.trim();
     if (!raw) {
+      setLinkBaseError('');
       storedBase = '';
       saveSetting('station.baseUrl', '');
     } else {
       const normalized = normalizeBaseUrl(raw);
       if (!normalized) {
-        toast(t('Enter a valid http(s) base URL.'), 'error');
+        setLinkBaseError(t('Enter an http(s) base URL, or leave it empty for this origin.'));
+        ui.linkBase.focus();
         return;
       }
+      setLinkBaseError('');
       storedBase = normalized;
       ui.linkBase.value = normalized;
       saveSetting('station.baseUrl', normalized);
@@ -2149,7 +2120,7 @@ export function mountStation(root: HTMLElement): () => void {
   ui.flatnessRelearn.addEventListener('input', () => {
     const percent = Number(ui.flatnessRelearn.value);
     squelchSettings.flatnessRelearn = percent / 100;
-    ui.flatnessOut.textContent = percent > 0 ? `${percent}%` : 'off';
+    ui.flatnessOut.textContent = percent > 0 ? `${percent}%` : t('off');
     handleSquelchChanged();
   });
   ui.pttHold.addEventListener('change', () => {

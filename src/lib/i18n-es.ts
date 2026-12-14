@@ -31,55 +31,13 @@ export const ES: Record<string, string> = {
   'Dark theme': 'Tema oscuro',
   'Light theme': 'Tema claro',
   'Color theme': 'Tema de color',
-  'station · client': 'estación · cliente',
   'Private Radio Link': 'Private Radio Link',
-  'peer-to-peer audio': 'audio entre pares',
-  'YOUR RADIO, NO MIDDLEMAN': 'TU RADIO, SIN INTERMEDIARIOS',
-  'Your radio,': 'Tu radio,',
-  'in your pocket.': 'en tu bolsillo.',
-  'A private push-to-talk bridge between the radio on your desk and the phone in your hand. Audio travels directly between the two browsers — never through this server.':
-    'Un puente privado de pulsar para hablar entre la radio de tu escritorio y el teléfono en tu mano. El audio viaja directamente entre los dos navegadores — nunca a través de este servidor.',
-  'Unsquelched-friendly': 'Compatible con audio sin squelch',
-  'Adaptive noise detector for direct-discriminator audio.':
-    'Detector de ruido adaptativo para audio de discriminador directo.',
-  'One-time links': 'Enlaces de un solo uso',
-  'A fresh 128-bit room secret every time the station starts.':
-    'Un secreto de sala de 128 bits nuevo cada vez que arranca la estación.',
-  'No accounts, no cloud': 'Sin cuentas, sin nube',
-  'Static files and signaling only. No audio is recorded or proxied.':
-    'Solo archivos estáticos y señalización. No se graba ni se retransmite audio.',
   'Open station': 'Abrir estación',
-  'Open client': 'Abrir cliente',
-  'DESKTOP CHROME': 'CHROME EN ESCRITORIO',
   'Station': 'Estación',
-  'Your radio, USB sound card and serial PTT interface. Share a QR and stay on the air.':
-    'Tu radio, placa de sonido USB e interfaz PTT serie. Comparte un QR y sal al aire.',
-  'Web Serial DTR/RTS': 'Web Serial DTR/RTS',
   'Noise squelch': 'Squelch de ruido',
-  'QR link': 'Enlace QR',
-  'Set up the station': 'Configurar la estación',
-  'PHONE OR DESKTOP': 'TELÉFONO O ESCRITORIO',
   'Client': 'Cliente',
-  'A clean push-to-talk screen with volume and mic gain. Scan the QR and talk.':
-    'Una pantalla limpia de pulsar para hablar con volumen y ganancia de micrófono. Escanea el QR y habla.',
-  'Big PTT': 'PTT grande',
-  'Volume + mic gain': 'Volumen + ganancia de micrófono',
-  'No install': 'Sin instalar',
-  'Connect to a station': 'Conectarse a una estación',
-  'Station starts': 'Arranca la estación',
-  'Choose the radio in/out devices, tune the noise squelch, connect serial PTT.':
-    'Elige los dispositivos de entrada y salida de la radio, ajusta el squelch de ruido y conecta el PTT serie.',
-  'Share the QR': 'Comparte el QR',
-  'The link contains a fresh secret room. Scan it from anywhere with HTTPS.':
-    'El enlace contiene una sala secreta nueva. Escanéalo desde cualquier lugar con HTTPS.',
   'Hold to talk': 'Mantén para hablar',
-  'Opus audio goes browser-to-browser; the station keys your radio over serial.':
-    'El audio Opus va de navegador a navegador; la estación activa tu radio por el puerto serie.',
-  'No audio is proxied by this server.': 'Este servidor no retransmite audio.',
   'Not found — Private Radio Link': 'No encontrado — Private Radio Link',
-  'That link is not a thing.': 'Ese enlace no existe.',
-  'Check the address, or head back and choose a mode.': 'Revisa la dirección o vuelve y elige un modo.',
-  'Back to start': 'Volver al inicio',
   'Client — Private Radio Link': 'Cliente — Private Radio Link',
   'Point the camera at the QR on the station screen.': 'Apunta la cámara al QR de la pantalla de la estación.',
   'Use camera': 'Usar cámara',
@@ -89,38 +47,23 @@ export const ES: Record<string, string> = {
   'Starting the camera…': 'Iniciando la cámara…',
   'That does not look like a Private Radio Link client URL. Paste the full link or scan the QR.':
     'Eso no parece una URL de cliente de Private Radio Link. Pega el enlace completo o escanea el QR.',
-  'Home': 'Inicio',
-  'CLIENT MODE': 'MODO CLIENTE',
   'Scan the station QR': 'Escanea el QR de la estación',
   'Point the camera at the QR shown in Station mode. Links contain a private one-time room.':
     'Apunta la cámara al QR que muestra el modo Estación. Los enlaces contienen una sala privada de un solo uso.',
-  'or paste the link': 'o pega el enlace',
   'The phone needs HTTPS for camera and microphone access. Audio connects directly between browsers; this server only relays signaling.':
     'El teléfono necesita HTTPS para acceder a la cámara y al micrófono. El audio se conecta directamente entre navegadores; este servidor solo retransmite la señalización.',
-  'Back to mode chooser': 'Volver al selector de modo',
   'This client link is malformed or incomplete. Ask the station for a fresh QR code.':
     'Este enlace de cliente está mal formado o incompleto. Pide a la estación un QR nuevo.',
   'Not connected': 'Sin conexión',
   'Audio settings': 'Ajustes de audio',
-  'PRIVATE RADIO LINK': 'PRIVATE RADIO LINK',
   'Connect to station': 'Conectarse a la estación',
-  'One private room, one station, peer-to-peer audio. Your microphone is requested when you connect and stays muted until you hold PTT.':
-    'Una sala privada, una estación, audio entre pares. El micrófono se solicita al conectarse y queda en silencio hasta que mantienes PTT.',
-  'Peer-to-peer audio · secret room link': 'Audio entre pares · enlace de sala secreta',
   'Connect': 'Conectar',
   'Tap connect to request microphone access.': 'Toca Conectar para solicitar acceso al micrófono.',
-  'Best in Chrome, Edge, Firefox or Safari over HTTPS. Headphones reduce acoustic feedback.':
-    'Funciona mejor en Chrome, Edge, Firefox o Safari con HTTPS. Los auriculares reducen la realimentación acústica.',
-  'THEME': 'TEMA',
-  'CONNECTED TO': 'CONECTADO A',
   'Waiting for radio status…': 'Esperando el estado de la radio…',
-  'SIGNAL': 'SEÑAL',
   'Connect first': 'Conéctate primero',
   'Connect to a station to start.': 'Conéctate a una estación para empezar.',
   'Volume': 'Volumen',
   'Mic gain': 'Ganancia de micrófono',
-  'AUDIO': 'AUDIO',
-  'Client settings': 'Ajustes del cliente',
   'Close settings': 'Cerrar ajustes',
   'Microphone': 'Micrófono',
   'System default': 'Predeterminado del sistema',
@@ -218,10 +161,6 @@ export const ES: Record<string, string> = {
   'Client link copied.': 'Enlace de cliente copiado.',
   'Could not copy the link. Select it manually.': 'No se pudo copiar el enlace. Selecciónalo manualmente.',
   'Station — Private Radio Link': 'Estación — Private Radio Link',
-  'Media is peer-to-peer.': 'El audio va entre pares.',
-  'This server only serves files and relays signaling.':
-    'Este servidor solo sirve archivos y retransmite señalización.',
-  'Audio is never proxied here.': 'El audio nunca se retransmite por aquí.',
   'My Station': 'Mi estación',
   'Web Serial unavailable': 'Web Serial no disponible',
   'Serial PTT needs desktop Chrome or Edge over HTTPS (or localhost). Firefox/Safari cannot key the radio.':
@@ -234,9 +173,7 @@ export const ES: Record<string, string> = {
     'Elige la interfaz USB de PTT serie. RTS y DTR solo se usan como líneas de control.',
   'This page is not a secure context. Microphone and Web Serial need HTTPS (or localhost).':
     'Esta página no es un contexto seguro. El micrófono y Web Serial necesitan HTTPS (o localhost).',
-  'STATION': 'ESTACIÓN',
   'No outbound radio audio track was created.': 'No se creó la pista de audio de salida de la radio.',
-  'SHARE': 'COMPARTIR',
   'Session': 'Sesión',
   'Off air': 'Fuera del aire',
   'Station name / callsign': 'Nombre de la estación / indicativo',
@@ -252,7 +189,6 @@ export const ES: Record<string, string> = {
     'Abre esta página por tu dirección HTTPS pública antes de compartirla.',
   'QR code with the client link': 'Código QR con el enlace de cliente',
   'QR code for the client link {url}': 'Código QR para el enlace de cliente {url}',
-  'SCAN TO CONNECT': 'ESCANEA PARA CONECTAR',
   'Copy client link': 'Copiar enlace de cliente',
   'Test client': 'Probar cliente',
   'End session': 'Terminar sesión',
@@ -271,8 +207,6 @@ export const ES: Record<string, string> = {
   'off': 'apagado',
   'Radio audio': 'Audio de radio',
   'Stopped': 'Detenido',
-  'Pick the receiver and transmitter interfaces, then tune what the client hears.':
-    'Elige las interfaces de recepción y transmisión, luego ajusta lo que escucha el cliente.',
   'Radio input (RX)': 'Entrada de radio (RX)',
   'Start station to list devices': 'Inicia la estación para listar dispositivos',
   'Radio output (TX)': 'Salida de radio (TX)',
@@ -286,7 +220,6 @@ export const ES: Record<string, string> = {
   'Inverse — below level': 'Inversa — bajo el nivel',
   'Detection and timing': 'Detección y tiempos',
   'Detection and timing…': 'Detección y tiempos…',
-  'SQUELCH': 'SQUELCH',
   'Close timing settings': 'Cerrar ajustes de tiempos',
   'Relearn floor': 'Reaprender piso',
   'Off — drift only': 'Apagado — solo deriva',
@@ -299,14 +232,9 @@ export const ES: Record<string, string> = {
   'Every 30 s': 'Cada 30 s',
   'Every 60 s': 'Cada 60 s',
   'Hold floor after PTT': 'Retener piso tras PTT',
-  'Hold noise floor after PTT': 'Retener el piso de ruido tras PTT',
   'Off': 'Apagado',
   'Look-ahead while squelch closed': 'Look-ahead con squelch cerrado',
   'Look-ahead while squelch open': 'Look-ahead con squelch abierto',
-  'RX squelch look-ahead while the gate is closed, in milliseconds':
-    'Look-ahead del squelch RX con la compuerta cerrada, en milisegundos',
-  'RX squelch look-ahead while the gate is open, in milliseconds':
-    'Look-ahead del squelch RX con la compuerta abierta, en milisegundos',
   'The closed look-ahead catches the start of a transmission; the open value applies while the gate is passing audio.':
     'El look-ahead cerrado captura el inicio de una transmisión; el valor abierto se aplica mientras la compuerta deja pasar audio.',
   'Station DTX (silence suppression)': 'DTX de la estación (supresión de silencio)',
@@ -316,24 +244,15 @@ export const ES: Record<string, string> = {
   'DTX updated; applies on the next connection.':
     'DTX actualizado; se aplica en la próxima conexión.',
   'PTT pre-roll': 'Pre-roll de PTT',
-  'PTT pre-roll in milliseconds': 'Pre-roll de PTT en milisegundos',
   'Buffers client audio before the radio key. Separate from the RX squelch look-ahead.':
     'Almacena el audio del cliente antes de activar la radio. Es independiente del look-ahead del squelch RX.',
-  'Learned noise floor': 'Piso de ruido aprendido',
-  'Squelch threshold': 'Umbral del squelch',
-  'floor': 'piso',
   'SNR': 'SNR',
-  'flatness': 'planitud',
-  'TRANSMIT PATH': 'RUTA DE TRANSMISIÓN',
   'Client audio': 'Audio del cliente',
   'Client → radio TX': 'Cliente → TX de radio',
-  'latency': 'latencia',
   'Voice bitrate': 'Bitrate de voz',
   'Monitor receiver on local speakers': 'Monitorear el receptor en los altavoces locales',
   'Use headphones when monitoring; speakers near the radio can feed back.':
     'Usa auriculares para monitorear; los altavoces cerca de la radio pueden realimentar.',
-  'SERIAL CONTROL': 'CONTROL SERIE',
-  'PTT': 'PTT',
   'PTT unavailable': 'PTT no disponible',
   'Connect serial PTT to enable the radio key.': 'Conecta el PTT serie para habilitar la radio.',
   'Connect serial PTT': 'Conectar PTT serie',
@@ -355,7 +274,6 @@ export const ES: Record<string, string> = {
   'Could not render the QR code. Use the link instead.': 'No se pudo generar el código QR. Usa el enlace.',
   'Receive below level': 'Recibir bajo el nivel',
   'Open above level': 'Abrir sobre el nivel',
-  'below thr': 'bajo umbral',
   'Live': 'En vivo',
   'System default input': 'Entrada predeterminada del sistema',
   'Audio and Web Serial require HTTPS (or localhost). Open the station through your Cloudflare hostname.':
@@ -406,7 +324,6 @@ export const ES: Record<string, string> = {
   'Could not connect serial PTT.': 'No se pudo conectar el PTT serie.',
   'Enter an http(s) base URL, or leave it empty for this origin.':
     'Ingresa una URL base http(s) o déjala vacía para usar este origen.',
-  'Enter a valid http(s) base URL.': 'Ingresa una URL base http(s) válida.',
   'Link base updated.': 'URL base actualizada.',
   'Relearning the noise floor from the current input.':
     'Reaprendiendo el piso de ruido a partir de la entrada actual.',
@@ -445,4 +362,73 @@ export const ES: Record<string, string> = {
   'Unknown message.': 'Mensaje desconocido.',
   '1 client connected': '1 cliente conectado',
   '{n} clients connected': '{n} clientes conectados',
+  'Back to the start page': 'Volver al inicio',
+  'Connecting asks for your microphone. It stays muted until you hold the talk button, and the audio goes directly between this browser and the station.':
+    'Al conectarte se pide el micrófono. Queda en silencio hasta que mantienes el botón para hablar, y el audio va directamente entre este navegador y la estación.',
+  'Use headphones so the receiver audio does not feed back into your microphone.':
+    'Usa auriculares para que el audio del receptor no se acople en tu micrófono.',
+  'Works in current Chrome, Edge, Firefox and Safari over HTTPS.':
+    'Funciona en Chrome, Edge, Firefox y Safari actuales con HTTPS.',
+  'Keep this page in front while you talk. Switching away releases the talk button.':
+    'Mantén esta página al frente mientras hablas. Si cambias de aplicación, se suelta el botón para hablar.',
+  'Connected to': 'Conectado a',
+  'Signal': 'Señal',
+  'Push to talk': 'Pulsar para hablar',
+  'Receive': 'Recepción',
+  'Audio controls': 'Controles de audio',
+  'Direct': 'Directo',
+  'Via TURN': 'Vía TURN',
+  'Where the audio goes': 'Por dónde va el audio',
+  'Phone': 'Teléfono',
+  'Client page: microphone, speaker, talk button': 'Página de cliente: micrófono, altavoz, botón para hablar',
+  'WebRTC audio in both directions, browser to browser':
+    'Audio WebRTC en ambos sentidos, de navegador a navegador',
+  'Station computer': 'Computadora de la estación',
+  'Chrome or Edge with the station page open': 'Chrome o Edge con la página de la estación abierta',
+  'USB sound card for audio, serial RTS/DTR for PTT':
+    'Placa de sonido USB para el audio, RTS/DTR serie para el PTT',
+  'Radio': 'Equipo de radio',
+  'Receiver audio out, transmitter audio in, PTT line':
+    'Salida de audio del receptor, entrada de audio del transmisor, línea PTT',
+  'This server': 'Este servidor',
+  'delivers the page and relays the connection handshake. It never receives audio.':
+    'entrega la página y retransmite el inicio de la conexión. Nunca recibe audio.',
+  'Your radio, from your phone.': 'Tu radio, desde tu teléfono.',
+  'The station page runs in Chrome next to the radio and keys its PTT through a USB serial interface. The client page is a talk button you open on your phone from the station’s QR code.':
+    'La página de la estación corre en Chrome junto a la radio y activa su PTT con una interfaz serie USB. La página de cliente es un botón para hablar que abres en tu teléfono desde el QR de la estación.',
+  'Phones join with a new secret link every session and take turns on the air. No accounts, no cloud, and nothing is recorded.':
+    'Los teléfonos se unen con un enlace secreto nuevo en cada sesión y salen al aire por turnos. Sin cuentas, sin nube y sin grabaciones.',
+  'I have a client link': 'Tengo un enlace de cliente',
+  'What each side needs': 'Qué necesita cada lado',
+  'Desktop Chrome or Edge. Web Serial is not available in Firefox or Safari.':
+    'Chrome o Edge de escritorio. Web Serial no está disponible en Firefox ni Safari.',
+  'A USB serial PTT interface wired to the radio’s PTT line, keyed with RTS, DTR or both.':
+    'Una interfaz PTT serie USB conectada a la línea PTT de la radio, activada con RTS, DTR o ambas.',
+  'A USB sound interface: receiver or discriminator audio in, transmitter audio out.':
+    'Una interfaz de sonido USB: entrada de audio del receptor o discriminador, salida al transmisor.',
+  'The page opened through your public HTTPS address, so the QR code works away from home.':
+    'La página abierta desde tu dirección HTTPS pública, para que el QR funcione fuera de casa.',
+  'A current Chrome, Edge, Firefox or Safari, on a phone or a computer.':
+    'Un Chrome, Edge, Firefox o Safari actual, en un teléfono o una computadora.',
+  'HTTPS. Phones refuse camera and microphone access on plain HTTP.':
+    'HTTPS. Los teléfonos no permiten cámara ni micrófono con HTTP simple.',
+  'The link or QR code from a running station. It stops working when the session ends.':
+    'El enlace o el QR de una estación activa. Deja de funcionar cuando termina la sesión.',
+  'Nothing at this address': 'No hay nada en esta dirección',
+  'Client links look like /c/ followed by a long code, and they stop working when the station ends its session. Check the address, or ask the station for a fresh QR code.':
+    'Los enlaces de cliente tienen la forma /c/ seguida de un código largo y dejan de funcionar cuando la estación termina la sesión. Revisa la dirección o pide a la estación un QR nuevo.',
+  'Exit': 'Salir',
+  'Before you start': 'Antes de empezar',
+  'Scan it with the phone’s camera, or send the link below.':
+    'Escanéalo con la cámara del teléfono o envía el enlace de abajo.',
+  'Squelch gate': 'Compuerta de squelch',
+  'Floor': 'Piso',
+  'Threshold': 'Umbral',
+  'Flatness': 'Planitud',
+  'Latency': 'Latencia',
+  'PTT interface': 'Interfaz PTT',
+  'Below threshold': 'Bajo el umbral',
+  'Private Radio Link, self-hosted. Audio is peer-to-peer and never passes through this server.':
+    'Private Radio Link, autoalojado. El audio va entre pares y nunca pasa por este servidor.',
+  'Source on GitHub': 'Código fuente en GitHub',
 };
