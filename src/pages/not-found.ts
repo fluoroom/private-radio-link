@@ -1,6 +1,7 @@
 import { el } from '../lib/dom';
 import { t } from '../lib/i18n';
 import { brand, siteFooter, topbar } from '../ui/chrome';
+import { languageSwitch } from '../ui/language-switch';
 import { themeSwitch } from '../ui/theme-switch';
 
 export function mountNotFound(root: HTMLElement): () => void {
@@ -8,7 +9,7 @@ export function mountNotFound(root: HTMLElement): () => void {
   document.body.className = 'page-simple';
   root.append(
     el('div', { class: 'shell' }, [
-      topbar([brand()], [themeSwitch()]),
+      topbar([brand()], [languageSwitch(), themeSwitch()]),
       el('main', { class: 'container simple-main' }, [
         el('h1', { text: t('Nothing at this address') }),
         el('p', {

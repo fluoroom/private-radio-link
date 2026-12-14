@@ -8,6 +8,7 @@ import { toast } from '../lib/toast';
 import { keepScreenAwake } from '../lib/wake-lock';
 import { cameraErrorMessage, startQrScanner, type QrScannerHandle } from '../lib/qr-scan';
 import { brand, siteFooter, topbar } from '../ui/chrome';
+import { languageSwitch } from '../ui/language-switch';
 import { themeSwitch } from '../ui/theme-switch';
 import { rangeField } from '../ui/controls';
 import { ClientAudio } from '../lib/audio/client-audio';
@@ -155,7 +156,7 @@ function renderLinkEntry(root: HTMLElement, error = '', prefill = ''): () => voi
   });
 
   const page = el('div', { class: 'shell' }, [
-    topbar([brand(true)], [themeSwitch()]),
+    topbar([brand(true)], [languageSwitch(), themeSwitch()]),
     el('main', { class: 'join-main' }, [
       el('h1', {}, [t('Scan the station QR')]),
       el('p', { class: 'join-copy' }, [
@@ -323,7 +324,12 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
         el('li', { text: t('Works in current Chrome, Edge, Firefox and Safari over HTTPS.') }),
         el('li', { text: t('Keep this page in front while you talk. Switching away releases the talk button.') }),
       ]),
-      el('div', { class: 'theme-row' }, [el('span', { text: t('Theme') }), themeSwitch()]),
+      el('div', { class: 'theme-row' }, [
+        el('span', { text: t('Language') }),
+        languageSwitch(),
+        el('span', { text: t('Theme') }),
+        themeSwitch(),
+      ]),
     ]);
   }
 
@@ -445,7 +451,10 @@ export function mountClient(root: HTMLElement, roomParam: string | null): () => 
           class: 'hint',
           text: t('Stops sending voice frames during silence; applies on the next connection.'),
         }),
-        el('div', { class: 'field' }, [el('span', { text: t('Theme') }), themeSwitch()]),
+        el('div', { class: 'field-row' }, [
+          el('div', { class: 'field' }, [el('span', { text: t('Language') }), languageSwitch()]),
+          el('div', { class: 'field' }, [el('span', { text: t('Theme') }), themeSwitch()]),
+        ]),
         el('dl', { class: 'facts' }, [
           fact(t('Station'), 'dialog-station', '—'),
           fact(t('Media path'), 'path-value', t('Checking…')),

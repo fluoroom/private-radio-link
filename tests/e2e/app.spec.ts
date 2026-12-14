@@ -105,6 +105,45 @@ test('Spanish browsers get the Spanish interface and lang attribute', async ({ b
   await context.close();
 });
 
+test('language selector sits left of the theme selector and persists the choice', async ({ page }) => {
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('lang', 'en');
+
+  const order = await page.locator('.topbar-end > *').evaluateAll((nodes) =>
+    nodes.map((node) =>
+      node.classList.contains('language-switch')
+        ? 'language'
+        : node.classList.contains('theme-switch')
+          ? 'theme'
+          : 'other',
+    ),
+  );
+  expect(order).toEqual(['language', 'theme']);
+  await expect(page.getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Español' }).click();
+  await expect(html).toHaveAttribute('lang', 'es');
+  await expect(page.getByRole('heading', { name: /Tu radio/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Español' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.reload();
+  await expect(html).toHaveAttribute('lang', 'es');
+  await expect(page.getByRole('heading', { name: /Tu radio/ })).toBeVisible();
+
+  await page.goto('/?lang=en');
+  await expect(html).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { name: /Your radio/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Español' }).click();
+  await expect(html).toHaveAttribute('lang', 'es');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: /Tu radio/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'English' }).click();
+  await expect(html).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('heading', { name: /Your radio/ })).toBeVisible();
+});
+
 test('no horizontal scroll at phone, tablet and desktop widths', async ({ page }) => {
   for (const viewport of [
     { width: 360, height: 640 },
@@ -212,17 +251,23 @@ test('RX closed/open look-ahead and PTT pre-roll are independent and persist', a
   await expect(page.locator('#ptt-preroll')).toHaveValue('120');
   await page.locator('#btn-timing').click();
   await expect(page.locator('#timing-dialog')).toBeVisible();
-  await expect(page.locator('#lookahead')).toHaveValue('80');
-  await expect(page.locator('#open-lookahead')).toHaveValue('80');
+  await expect(page.locator('#relearn-seconds')).toHaveValue('0');
+  await expect(page.locator('#flatness-relearn')).toHaveValue('40');
+  await expect(page.locator('#flatness-out')).toHaveText('40%');
+  await expect(page.locator('#ptt-hold')).toHaveValue('0.25');
+  await expect(page.locator('#lookahead')).toHaveValue('40');
+  await expect(page.locator('#open-lookahead')).toHaveValue('40');
+  await expect(page.locator('#gate-attack')).toHaveValue('50');
+  await expect(page.locator('#gate-release')).toHaveValue('10');
 
-  await page.locator('#lookahead').selectOption('40');
+  await page.locator('#lookahead').selectOption('80');
   await page.locator('#open-lookahead').selectOption('120');
   await page.locator('#ptt-preroll').selectOption('200');
   await page.reload();
 
   await expect(page.locator('#ptt-preroll')).toHaveValue('200');
   await page.locator('#btn-timing').click();
-  await expect(page.locator('#lookahead')).toHaveValue('40');
+  await expect(page.locator('#lookahead')).toHaveValue('80');
   await expect(page.locator('#open-lookahead')).toHaveValue('120');
 });
 
@@ -306,16 +351,40 @@ test('station and client connect, key serial PTT, and release safely', async ({ 
   await expect(page.locator('#input-lowpass-out')).toHaveText('3 kHz');
   await expect(page.locator('#filter-summary')).toContainText('100 Hz – 3 kHz');
 
-  // Inverse squelch is selectable and swaps the threshold control to a
-  // "receive below" comparison; the noise-floor controls disappear.
-  await page.locator('#squelch-mode').selectOption('inverse');
+  // Inverse is the default mode; its threshold control is "Receive below
+  // level" and the noise-floor controls are hidden.
+  await expect(page.locator('#squelch-mode')).toHaveValue('inverse');
+  await expect(page.locator('#squelch-mode')).toHaveAttribute(
+    'title',
+    'great for FM direct discriminator output',
+  );
+  await expect(page.locator('#squelch-mode option[value="inverse"]')).toHaveAttribute(
+    'title',
+    'great for FM direct discriminator output',
+  );
+  await expect(page.locator('#squelch-mode option[value="manual"]')).toHaveAttribute(
+    'title',
+    'great for squelched audio inputs with some constant low noise',
+  );
+  await expect(page.locator('#squelch-mode option[value="auto"]')).toHaveAttribute(
+    'title',
+    'general use',
+  );
   await expect(page.locator('#threshold-label')).toHaveText('Receive below level');
-  await expect(page.locator('#threshold-out')).toHaveText('-10 dBFS');
+  await expect(page.locator('#threshold-out')).toHaveText('-12 dBFS');
   await expect(page.locator('#squelch-relearn-grid')).toBeHidden();
   await expect(page.locator('#floor-marker')).toBeHidden();
   await expect(page.locator('#squelch-hint')).toContainText('BELOW the threshold');
+  await page.locator('#squelch-mode').selectOption('manual');
+  await expect(page.locator('#threshold-label')).toHaveText('Open above level');
+  await expect(page.locator('#squelch-mode')).toHaveAttribute(
+    'title',
+    'great for squelched audio inputs with some constant low noise',
+  );
   await page.locator('#squelch-mode').selectOption('auto');
   await expect(page.locator('#threshold-label')).toHaveText('Open above noise');
+  await expect(page.locator('#threshold-out')).toHaveText('+3 dB');
+  await expect(page.locator('#squelch-mode')).toHaveAttribute('title', 'general use');
 
   // The fake microphone is a steady tone, which the discriminator squelch
   // correctly treats as noise. Disable it so the audio path can be asserted.

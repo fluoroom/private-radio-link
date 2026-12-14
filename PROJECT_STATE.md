@@ -40,9 +40,10 @@ external TURN server when explicitly configured).
 | Room lifetime | **New secret room every station start.** |
 | TURN | Optional, env-configured, **off by default**. If used, audio relays through that TURN server, never through this app server. |
 | Theme | **Light** by default, with explicit **Auto (follows OS)** and **Dark**. Three-state switch on home/station/client; persisted locally. |
-| Language | **Auto-detect Spanish, else English.** All UI copy, statuses, errors and toasts localized. `?lang=es|en` only as an explicit override. |
+| Language | **Auto-detect Spanish, else English**, with an explicit **EN / ES** selector left of the theme selector on every screen; the choice persists locally and `?lang=es|en` stays an explicit override. All UI copy, statuses, errors and toasts localized. |
 | Client filter | **Removed (2026-12-12).** Client keeps Volume + Mic gain only; the station's receiver band-pass is the single voice filter. |
-| Timing | Three independent values: **look-ahead while squelch closed** (80 ms), **look-ahead while squelch open** (80 ms) and **PTT/TX pre-roll** (120 ms). Persisted as `station.squelch.lookaheadMs`, `station.squelch.openLookaheadMs` and `station.pttPreRollMs`. |
+| Timing | Three independent values: **look-ahead while squelch closed** (40 ms), **look-ahead while squelch open** (40 ms) and **PTT/TX pre-roll** (120 ms). Persisted as `station.squelch.lookaheadMs`, `station.squelch.openLookaheadMs` and `station.pttPreRollMs`. |
+| Squelch defaults | Default mode **Inverse** (below level): threshold **-12 dBFS**, look-ahead **40 ms** both states, attack **50 ms**, release **10 ms**. Auto: threshold **+3 dB**, relearn off/drift only, noise-like relearn **40 %**, post-PTT floor hold **0.25 s**. Mode options have native tooltips: inverse "great for FM direct discriminator output", manual "great for squelched audio inputs with some constant low noise", auto "general use". |
 | DTX | **Opus silence suppression**, per-uplink toggle (**Station DTX** / **My DTX**), default **on**. `usedtx=1` in the local SDP; applies on the next connection. |
 | UI style | **Plain instrument-panel UI that passes the AntiSlopUI audit** (user request 2026-12-14, replacing the Material skin): self-hosted Bricolage Grotesque + Inter, one teal accent, no gradients/glows/pills. 14 px station base, 40 px controls, fixed-width range readouts, 1600 px station console that fits 1920×1080 without page/panel scroll. |
 
@@ -62,8 +63,9 @@ external TURN server when explicitly configured).
   button, live RX level ring, TX timer, volume, mic gain, connection/radio status,
   reconnect handling, settings sheet for mic/output devices and connection path,
   keep-screen-awake, haptics, no hot mic off PTT.
-- Localization (en/es) with browser-language detection, `lang` attribute, localized
-  titles/descriptions, and full coverage enforced by a unit test.
+- Localization (en/es) with browser-language detection, a persisted EN/ES selector
+  next to the theme switch, `lang` attribute, localized titles/descriptions, and
+  full coverage enforced by a unit test.
 - Responsive layout verified at 360/375/390/768/1024/1440 with no horizontal scroll;
   sliders keep a fixed readout width so value changes cannot resize the track.
 - Signaling server: rooms, host/guest pairing, SDP/ICE relay, cleanup, ping/pong.
@@ -250,18 +252,21 @@ getUserMedia(radio in; EC/NS/AGC OFF)
 - Poll an `AnalyserNode` (2048 FFT) ~25×/s.
 - Time-domain RMS in dBFS plus spectral flatness over the voice band.
 - **Auto mode:** adaptively track the noise floor when the gate is closed (fast down,
-  very slow up), open when `level > floor + threshold` (default 6 dB), close with
+  very slow up), open when `level > floor + threshold` (default +3 dB), close with
   hysteresis (~2 dB) and ~250 ms hold. This adapts to discriminator noise level.
-- **Manual mode:** absolute dBFS threshold with the same hysteresis/hold.
-- **Inverse mode:** absolute dBFS threshold where the gate opens while the input is
-  **below** it. For discriminators that are loudest with no carrier and go quiet on a
-  signal: the user's radio idles at about **-7 dBFS** and received signals stay at or
-  below **-12 dBFS**, so the default threshold is **-10 dBFS**. Level only — no floor
-  learning, flatness or hold — with 2 dB closing hysteresis, so it reacts on the next
-  20 ms tick. Floor/relearn controls are hidden in this mode.
-- Gate ramps: user-adjustable attack (1–50 ms, default 3 ms) and release
-  (10–300 ms, default 25 ms), click-free but deliberately quick. They shape the
-  gate after the detector decision; the optional look-ahead delay line is separate.
+  Defaults: relearn off/drift only, noise-like relearn 40 %, post-PTT hold 0.25 s.
+- **Manual mode:** absolute dBFS threshold with the same hysteresis/hold. Tooltip:
+  "great for squelched audio inputs with some constant low noise".
+- **Inverse mode (default):** absolute dBFS threshold where the gate opens while the
+  input is **below** it. For discriminators that are loudest with no carrier and go
+  quiet on a signal; default threshold **-12 dBFS**. Tooltip: "great for FM direct
+  discriminator output". Level only — no floor learning, flatness or hold — with 2 dB
+  closing hysteresis, so it reacts on the next 20 ms tick. Floor/relearn controls are
+  hidden in this mode.
+- Gate ramps: user-adjustable attack (1–50 ms, default 50 ms) and release
+  (10–300 ms, default 10 ms), click-free but deliberately quick. They shape the
+  gate after the detector decision; the optional look-ahead delay line is separate
+  (default 40 ms closed and open).
 - UI meter shows level, learned floor, SNR, threshold marker; OPEN/MUTED pill;
   "Relearn noise floor" button. A disable toggle passes audio untouched.
 - Pure controller is unit-tested; no dependency on Web Audio in tests.
@@ -474,14 +479,14 @@ Run on 2026-12-12 (America/Buenos_Aires):
   ticks every **20 ms**. The gate opens on a level threshold, a fast level attack
   (instant level, +1 dB margin) or a flatness collapse to a tonal spectrum (2-frame
   debounce), which is what catches FM quieting where speech sits below the learned
-  floor. A configurable look-ahead delay (`lookaheadMs`, default **80 ms**, Off/40/
+  floor. A configurable look-ahead delay (`lookaheadMs`, default **40 ms**, Off/40/
   80/120) sits between the detector tap and the gate, so
   the first syllable is inside an already-open gate; it is bypassed when squelch is
   off. The gate holds while the input stays tonal and re-anchors after **300 ms** of
   noise, halving the previous noise tail.
 - Squelch relearn: the floor is re-anchored to a **slow** noise average while muted,
   every `relearnSeconds` (default **0 / drift only**; 0.25 s is offered) and only
-  while flatness says the input is noise (`flatnessRelearn`, default **0.45**). The slow average plus a
+  while flatness says the input is noise (`flatnessRelearn`, default **0.4**). The slow average plus a
   200 ms noise-stability window stop the floor from chasing a signal onset; when the
   gate is open on sustained noise, the floor and the slow tracker are both re-anchored
   so it closes and stays closed. Defaults are tuned: auto threshold **+3 dB**.
@@ -489,11 +494,11 @@ Run on 2026-12-12 (America/Buenos_Aires):
 - Inverse squelch: a third mode opens while the level is **below** an absolute
   threshold. Direct-discriminator outputs can be loudest with no carrier, so the
   usual polarity is wrong for them; level sampling is also faster than flatness and
-  the floor state machine. Default **-10 dBFS**, range -60..0, 2 dB hysteresis, no
-  hold and no floor learning. UI: "Inverse — receive below level"; the threshold
-  slider becomes "Receive below level", and the relearn/PTT-hold/floor controls are
-  hidden. Unit-tested for open/close polarity, hysteresis, instant reaction and
-  clean mode switching.
+  the floor state machine. Default mode and threshold **-12 dBFS**, range -60..0,
+  2 dB hysteresis, no hold and no floor learning. UI: "Inverse — receive below level";
+  the threshold slider becomes "Receive below level", and the
+  relearn/PTT-hold/floor controls are hidden. Unit-tested for open/close polarity,
+  hysteresis, instant reaction and clean mode switching.
 - PTT floor hold: `SquelchController.setKeyed()` pauses floor tracking while the
   station is keyed and for `pttHoldSeconds` after unkey (options 0/0.1/0.25/0.5/1 s,
   default 0.25 s), wired from `syncKeying()` so TX desense/leakage is never learned.
@@ -559,9 +564,11 @@ Run on 2026-12-12 (America/Buenos_Aires):
 - Range controls keep the fixed-width readout over a full-width track, fixing the
   resize/feedback loop reported earlier.
 - Localization: `src/lib/i18n.ts` + `src/lib/i18n-es.ts`. Language is detected from
-  `navigator.languages` (Spanish if any starts with `es`, otherwise English);
-  `?lang=es|en` overrides for a link. `<html lang>`, titles and descriptions are
-  updated. All pages, status messages, errors, toasts and aria labels go through
+  `?lang=es|en`, then the persisted `prl:lang` choice, then `navigator.languages`
+  (Spanish if any starts with `es`, otherwise English). A compact EN/ES selector
+  sits left of the theme selector everywhere the theme control appears; picking a
+  language stores it and reloads, clearing any `?lang=` override. `<html lang>`,
+  titles and descriptions are updated. All pages, status messages, errors, toasts and aria labels go through
   `t()`, and `tests/i18n.test.ts` fails if a `t()` literal has no Spanish entry or
   if placeholders differ.
 - Bug and localization pass (2026-12-14): serial open/keying failures were toasted

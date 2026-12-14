@@ -8,7 +8,7 @@ import {
 } from '../src/lib/audio/squelch';
 
 function settings(overrides: Partial<SquelchSettings> = {}): SquelchSettings {
-  return { ...DEFAULT_SQUELCH, ...overrides };
+  return { ...DEFAULT_SQUELCH, mode: 'auto', ...overrides };
 }
 
 describe('SquelchController', () => {
@@ -306,21 +306,24 @@ describe('SquelchController', () => {
   });
 
   it('ships the tuned defaults', () => {
-    expect(DEFAULT_SQUELCH.inverseThresholdDb).toBe(-10);
+    expect(DEFAULT_SQUELCH.mode).toBe('inverse');
+    expect(DEFAULT_SQUELCH.inverseThresholdDb).toBe(-12);
     expect(DEFAULT_SQUELCH.autoThresholdDb).toBe(3);
     expect(DEFAULT_SQUELCH.relearnSeconds).toBe(0);
-    expect(DEFAULT_SQUELCH.flatnessRelearn).toBe(0.45);
+    expect(DEFAULT_SQUELCH.flatnessRelearn).toBe(0.4);
     expect(DEFAULT_SQUELCH.pttHoldSeconds).toBe(0.25);
-    expect(DEFAULT_SQUELCH.lookaheadMs).toBe(80);
-    expect(DEFAULT_SQUELCH.openLookaheadMs).toBe(80);
+    expect(DEFAULT_SQUELCH.lookaheadMs).toBe(40);
+    expect(DEFAULT_SQUELCH.openLookaheadMs).toBe(40);
+    expect(DEFAULT_SQUELCH.attackMs).toBe(50);
+    expect(DEFAULT_SQUELCH.releaseMs).toBe(10);
   });
 });
 
 describe('gate envelope', () => {
-  it('uses short defaults so the gate does not sound smoothed over', () => {
+  it('uses the tuned defaults so the gate does not sound smoothed over', () => {
     const defaults = settings();
-    expect(gateRampSeconds(true, defaults)).toBeCloseTo(0.003, 5);
-    expect(gateRampSeconds(false, defaults)).toBeCloseTo(0.025, 5);
+    expect(gateRampSeconds(true, defaults)).toBeCloseTo(0.05, 5);
+    expect(gateRampSeconds(false, defaults)).toBeCloseTo(0.01, 5);
   });
 
   it('maps the attack and release controls to seconds', () => {
@@ -334,22 +337,22 @@ describe('gate envelope', () => {
     expect(gateRampSeconds(true, settings({ attackMs: 999 }))).toBeCloseTo(0.05, 5);
     expect(gateRampSeconds(false, settings({ releaseMs: 0 }))).toBeCloseTo(0.01, 5);
     expect(gateRampSeconds(false, settings({ releaseMs: 999 }))).toBeCloseTo(0.3, 5);
-    expect(gateRampSeconds(true, settings({ attackMs: Number.NaN }))).toBeCloseTo(0.003, 5);
+    expect(gateRampSeconds(true, settings({ attackMs: Number.NaN }))).toBeCloseTo(0.05, 5);
   });
 });
 
 describe('inverse squelch', () => {
   function inverse(overrides: Partial<SquelchSettings> = {}): SquelchSettings {
-    return settings({ mode: 'inverse', inverseThresholdDb: -10, ...overrides });
+    return settings({ mode: 'inverse', inverseThresholdDb: -12, ...overrides });
   }
 
   it('opens while the input is below the threshold and closes when noise returns', () => {
     const controller = new SquelchController(inverse());
     let update = controller.update(-7, 0);
     expect(update.snapshot.open).toBe(false);
-    expect(update.snapshot.thresholdDb).toBeCloseTo(-10, 5);
+    expect(update.snapshot.thresholdDb).toBeCloseTo(-12, 5);
 
-    update = controller.update(-12, 20);
+    update = controller.update(-13, 20);
     expect(update.changed).toBe(true);
     expect(update.snapshot.open).toBe(true);
 
@@ -361,12 +364,12 @@ describe('inverse squelch', () => {
   it('keeps the gate open inside the hysteresis band', () => {
     const controller = new SquelchController(inverse());
     controller.update(-7, 0);
-    controller.update(-12, 20);
+    controller.update(-13, 20);
     expect(controller.isOpen).toBe(true);
 
-    // Close needs the level above threshold + 2 dB (-8).
-    expect(controller.update(-9, 40).snapshot.open).toBe(true);
-    expect(controller.update(-7.5, 60).snapshot.open).toBe(false);
+    // Close needs the level above threshold + 2 dB (-10).
+    expect(controller.update(-11, 40).snapshot.open).toBe(true);
+    expect(controller.update(-9.5, 60).snapshot.open).toBe(false);
   });
 
   it('follows the level immediately, ignoring flatness and the hold', () => {
@@ -374,7 +377,7 @@ describe('inverse squelch', () => {
     controller.update(-7, 0);
 
     // One quiet frame is enough even though it still reads as noise.
-    expect(controller.update(-13, 20, 0.99).snapshot.open).toBe(true);
+    expect(controller.update(-15, 20, 0.99).snapshot.open).toBe(true);
     // One loud frame closes it even though it reads as a carrier.
     expect(controller.update(-7, 40, 0.1).snapshot.open).toBe(false);
   });
@@ -389,7 +392,7 @@ describe('inverse squelch', () => {
   it('re-decides cleanly when switching back to auto', () => {
     const controller = new SquelchController(inverse());
     controller.update(-7, 0);
-    controller.update(-12, 20);
+    controller.update(-13, 20);
     expect(controller.isOpen).toBe(true);
 
     controller.setSettings(settings({ mode: 'auto' }));

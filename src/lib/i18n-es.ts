@@ -31,6 +31,7 @@ export const ES: Record<string, string> = {
   'Dark theme': 'Tema oscuro',
   'Light theme': 'Tema claro',
   'Color theme': 'Tema de color',
+  'Language': 'Idioma',
   'Private Radio Link': 'Private Radio Link',
   'Open station': 'Abrir estación',
   'Station': 'Estación',
@@ -154,8 +155,13 @@ export const ES: Record<string, string> = {
   'Could not switch the output device.': 'No se pudo cambiar el dispositivo de salida.',
   'Microphone released while the page was hidden.': 'Micrófono liberado porque la página quedó oculta.',
   'Microphone released when the window lost focus.': 'Micrófono liberado porque la ventana perdió el foco.',
-  'Auto learns the unsquelched discriminator noise while muted and opens on speech above the threshold, on a level attack, or as soon as flatness collapses to a signal. The gate can run ahead of the audio (look-ahead, 80 ms by default) so the first syllable is not clipped. Floor learning pauses while the radio is keyed and for the hold after. Relearn re-anchors the floor to a slow noise average, every N seconds, only while flatness says the input is noise. Attack and release set the gate ramp. Disable squelch to pass raw audio.':
-    'Auto aprende el ruido del discriminador sin squelch mientras está en silencio y abre con la voz por encima del umbral, con un ataque de nivel o en cuanto la planitud espectral colapsa a una señal. La compuerta puede adelantarse al audio (look-ahead, 80 ms por defecto) para no recortar la primera sílaba. El aprendizaje del piso se pausa mientras la radio transmite y durante la retención posterior. Reaprender vuelve a anclar el piso a un promedio lento del ruido, cada N segundos, solo mientras la planitud indica ruido. Ataque y liberación definen la rampa de la compuerta. Desactiva el squelch para pasar el audio sin procesar.',
+  'Auto learns the unsquelched discriminator noise while muted and opens on speech above the threshold, on a level attack, or as soon as flatness collapses to a signal. The gate can run ahead of the audio (look-ahead, 40 ms by default) so the first syllable is not clipped. Floor learning pauses while the radio is keyed and for the hold after. Relearn re-anchors the floor to a slow noise average, every N seconds, only while flatness says the input is noise. Attack and release set the gate ramp. Disable squelch to pass raw audio.':
+    'Auto aprende el ruido del discriminador sin squelch mientras está en silencio y abre con la voz por encima del umbral, con un ataque de nivel o en cuanto la planitud espectral colapsa a una señal. La compuerta puede adelantarse al audio (look-ahead, 40 ms por defecto) para no recortar la primera sílaba. El aprendizaje del piso se pausa mientras la radio transmite y durante la retención posterior. Reaprender vuelve a anclar el piso a un promedio lento del ruido, cada N segundos, solo mientras la planitud indica ruido. Ataque y liberación definen la rampa de la compuerta. Desactiva el squelch para pasar el audio sin procesar.',
+  'great for FM direct discriminator output':
+    'ideal para salida directa del discriminador FM',
+  'great for squelched audio inputs with some constant low noise':
+    'ideal para entradas de audio con squelch y algo de ruido bajo constante',
+  'general use': 'uso general',
   'Inverse opens the gate while the input is BELOW the threshold — for discriminators whose noise is loudest with no carrier and quiet on a received signal. It is level-only: no floor learning, flatness or hold, so it follows a signal immediately. Set the threshold between the idle noise level and the quietest received signal. Attack and release set the gate ramp.':
     'La inversa abre la compuerta mientras la entrada está POR DEBAJO del umbral — para discriminadores cuyo ruido es más fuerte sin portadora y baja al recibir una señal. Es solo por nivel: sin aprendizaje de piso, planitud ni retención, así que sigue la señal de inmediato. Ajusta el umbral entre el nivel de ruido en reposo y la señal recibida más débil. Ataque y liberación definen la rampa de la compuerta.',
   'Client link copied.': 'Enlace de cliente copiado.',

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SQUELCH,
   NoiseDetector,
   SquelchController,
   gateRampSeconds,
@@ -56,7 +57,7 @@ export const INPUT_FILTER_LIMITS = {
  * user setting is applied. The gate takes a few tens of milliseconds to react;
  * this much audio is buffered so the onset is already inside the open gate.
  */
-const DEFAULT_LOOKAHEAD_MS = 80;
+const DEFAULT_LOOKAHEAD_MS = DEFAULT_SQUELCH.lookaheadMs;
 
 export function friendlyMediaError(error: unknown, what = t('audio device')): string {
   if (error instanceof DOMException) {

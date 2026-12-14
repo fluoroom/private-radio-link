@@ -23,12 +23,24 @@
     } catch (error) {
       override = null;
     }
-    var languages = navigator.languages && navigator.languages.length
-      ? navigator.languages
-      : [navigator.language || ''];
-    var spanish = override
-      ? override === 'es'
-      : languages.some(function (language) { return /^es\b/i.test(language); });
+    var storedLang = null;
+    try {
+      var rawLang = localStorage.getItem('prl:lang');
+      if (rawLang) storedLang = JSON.parse(rawLang);
+    } catch (error) {
+      storedLang = null;
+    }
+    var spanish;
+    if (override === 'es' || override === 'en') {
+      spanish = override === 'es';
+    } else if (storedLang === 'es' || storedLang === 'en') {
+      spanish = storedLang === 'es';
+    } else {
+      var languages = navigator.languages && navigator.languages.length
+        ? navigator.languages
+        : [navigator.language || ''];
+      spanish = languages.some(function (language) { return /^es\b/i.test(language); });
+    }
     document.documentElement.lang = spanish ? 'es' : 'en';
   } catch (error) {
     /* Without a data-theme attribute the stylesheet falls back to the light tokens. */

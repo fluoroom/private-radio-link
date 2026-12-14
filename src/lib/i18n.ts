@@ -3,27 +3,35 @@
  *
  * English source strings are the keys, so a missing Spanish entry falls back to
  * readable English instead of a token name. Spanish is selected automatically
- * from the browser languages; `?lang=es|en` is only an explicit override (useful
- * for testing and for sharing a fixed-language link).
+ * from the browser languages unless the user picked one with the language
+ * selector, which persists in localStorage. `?lang=es|en` is an explicit
+ * override for links and tests.
  */
 import { ES } from './i18n-es';
+import { loadSetting, saveSetting } from './storage';
 
 export type Locale = 'en' | 'es';
 
 let current: Locale = 'en';
+
+function browserLocale(): Locale {
+  const languages =
+    navigator.languages && navigator.languages.length > 0
+      ? navigator.languages
+      : [navigator.language ?? ''];
+  return languages.some((language) => /^es\b/i.test(language)) ? 'es' : 'en';
+}
 
 function detectLocale(): Locale {
   try {
     const override = new URLSearchParams(window.location.search).get('lang');
     if (override === 'es' || override === 'en') return override;
   } catch {
-    /* fall through to the browser languages */
+    /* fall through to the stored choice and browser languages */
   }
-  const languages =
-    navigator.languages && navigator.languages.length > 0
-      ? navigator.languages
-      : [navigator.language ?? ''];
-  return languages.some((language) => /^es\b/i.test(language)) ? 'es' : 'en';
+  const stored = loadSetting<unknown>('lang', null);
+  if (stored === 'es' || stored === 'en') return stored;
+  return browserLocale();
 }
 
 /** Call once before mounting a page or building any translated UI. */
@@ -41,6 +49,29 @@ export function initI18n(): Locale {
 
 export function getLocale(): Locale {
   return current;
+}
+
+/**
+ * Persist an explicit language choice and reload so every screen is rebuilt in
+ * that locale. A `?lang=` override in the current URL would win over storage,
+ * so it is dropped before reloading.
+ */
+export function setLocale(locale: Locale): void {
+  saveSetting('lang', locale);
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('lang')) {
+      url.searchParams.delete('lang');
+      window.history.replaceState(window.history.state, '', url);
+    }
+  } catch {
+    /* keep going even if history is unavailable */
+  }
+  if (current !== locale) {
+    window.location.reload();
+    return;
+  }
+  document.documentElement.lang = locale;
 }
 
 /** Translate a source string, replacing `{name}` placeholders. */

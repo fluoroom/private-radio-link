@@ -751,7 +751,8 @@ input[type='checkbox'] {
   color: var(--text);
 }
 
-.field > .theme-switch {
+.field > .theme-switch,
+.field > .language-switch {
   align-self: flex-start;
 }
 
@@ -990,11 +991,24 @@ details[open] > summary {
 }
 
 /* ------------------------------------------------------------------ *
- * Theme switch
+ * Language and theme switches
  * ------------------------------------------------------------------ */
 
+.language-switch,
 .theme-switch {
   flex: none;
+}
+
+.language-switch > button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  min-height: 32px;
+  padding: 0;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  letter-spacing: 0.03em;
 }
 
 .theme-switch > button {
@@ -1650,8 +1664,9 @@ body.page-client .topbar-inner {
 
 .theme-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   margin-top: 8px;
   font-size: var(--fs-14);
   color: var(--text-muted);
@@ -1960,8 +1975,8 @@ body.page-client .topbar-inner {
   }
 }
 
-@media (max-width: 400px) {
-  .brand-compact .brand-name {
+@media (max-width: 440px) {
+  .topbar .brand-name {
     position: absolute;
     width: 1px;
     height: 1px;

@@ -59,17 +59,17 @@ export const INVERSE_THRESHOLD_MAX = 0;
 
 export const DEFAULT_SQUELCH: SquelchSettings = {
   enabled: true,
-  mode: 'auto',
+  mode: 'inverse',
   autoThresholdDb: 3,
   manualThresholdDb: -50,
-  inverseThresholdDb: -10,
-  attackMs: 3,
-  releaseMs: 25,
+  inverseThresholdDb: -12,
+  attackMs: 50,
+  releaseMs: 10,
   relearnSeconds: 0,
-  flatnessRelearn: 0.45,
+  flatnessRelearn: 0.4,
   pttHoldSeconds: 0.25,
-  lookaheadMs: 80,
-  openLookaheadMs: 80,
+  lookaheadMs: 40,
+  openLookaheadMs: 40,
 };
 
 /** Gate ramps are clamped to this range so the control stays click-free and quick. */

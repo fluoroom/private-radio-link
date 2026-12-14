@@ -2,6 +2,7 @@ import { el } from '../lib/dom';
 import { t } from '../lib/i18n';
 import { icon } from '../lib/icons';
 import { brand, siteFooter, topbar } from '../ui/chrome';
+import { languageSwitch } from '../ui/language-switch';
 import { themeSwitch } from '../ui/theme-switch';
 
 function pathNode(title: string, detail: string, hub = false): HTMLElement {
@@ -40,7 +41,7 @@ export function mountHome(root: HTMLElement): () => void {
   document.body.className = 'page-home';
 
   const node = el('div', { class: 'shell' }, [
-    topbar([brand()], [themeSwitch()]),
+    topbar([brand()], [languageSwitch(), themeSwitch()]),
     el('main', {}, [
       el('section', { class: 'container home-intro' }, [
         el('div', { class: 'home-copy' }, [

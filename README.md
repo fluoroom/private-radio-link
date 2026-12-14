@@ -10,7 +10,8 @@ EchoLink, but one station, one link, a small room, no accounts, and no audio tou
   volume and mic gain. Open it from a QR code.
 - **Theme:** light by default, with explicit **Auto / Dark / Light**
   choices on every screen.
-- **Language:** Spanish when the browser prefers Spanish, English otherwise
+- **Language:** Spanish when the browser prefers Spanish, English otherwise, with an
+  **EN / ES** selector next to the theme switch that persists your choice
   (`?lang=es` / `?lang=en` forces one). Every screen, status, error and toast is localized.
 - **Audio is peer-to-peer WebRTC.** The Node process only serves the app and relays
   signaling. There is no audio proxying/recording on your server. An optional TURN
@@ -139,7 +140,8 @@ closes the room and stops audio. The link changes every time a station session
 starts.
 
 The top bar has a three-way **Auto / Dark / Light** theme control. Auto follows the
-OS/browser and updates live when the system theme changes.
+OS/browser and updates live when the system theme changes. An **EN / ES** language
+selector sits immediately to its left.
 
 ### Language and layout
 
@@ -160,9 +162,10 @@ Controls use a fixed-width value readout above a full-width slider, so changing
 targets are at least 40 px on phones, and nothing relies on hover.
 
 Spanish is selected automatically when `navigator.languages` starts with `es`;
-everything else gets English. Use `?lang=es` or `?lang=en` to force a language, for
-example when sharing a station link. The choice also sets `<html lang>` and the page
-title/description.
+everything else gets English. The **EN / ES** selector next to the theme switch
+switches immediately and saves the choice in `localStorage`. Use `?lang=es` or
+`?lang=en` to force a language for a link; the selector clears that override when
+clicked. The choice also sets `<html lang>` and the page title/description.
 
 ### Receiver band-pass
 
@@ -189,7 +192,7 @@ signals. The built-in detector:
 - learns the current noise floor while muted (fast down, very slow up);
 - re-anchors the floor to a slow average of the noise level while muted, every
   N seconds (default: **off, drift only**), and only while flatness says the
-  input is noise (**Relearn while noise-like**, default **45 %**);
+  input is noise (**Relearn while noise-like**, default **40 %**);
 - opens the audio gate on the first of: the level rising above the floor by the
   configured threshold (Auto mode, default **+3 dB**), a fast level attack, or a
   flatness collapse to a signal spectrum — the last one is what catches FM quieting,
@@ -208,34 +211,37 @@ signals. The built-in detector:
   (default **120 ms**, selectable Off/40/80/120/160/200 in **Client audio**);
 - runs the **RX gate** ahead of the audio so the onset of a word is already inside
   an open gate instead of being clipped. There are **two values** in **Detection and
-  timing**: **Look-ahead while squelch closed** (default **80 ms**, catches the start
-  of a transmission) and **Look-ahead while squelch open** (default **80 ms**, applies
+  timing**: **Look-ahead while squelch closed** (default **40 ms**, catches the start
+  of a transmission) and **Look-ahead while squelch open** (default **40 ms**, applies
   once audio is passing), each Off/40/80/120. These are pure added receive latency
   while squelch is enabled — set them lower for a snappier link, higher if first
   syllables clip, or 0 for the open state to keep steady-state RX immediate. They are
   bypassed when squelch is off and are independent of the PTT pre-roll: the
   look-aheads delay received audio, the pre-roll delays client voice before keying.
-- can instead use a fixed absolute dBFS threshold (Manual mode, level only);
-- can instead use **Inverse** mode, where the gate opens while the input is
-  **below** an absolute dBFS threshold (default **-10 dBFS**). Some discriminator
+- can use a fixed absolute dBFS threshold (Manual — fixed level, great for
+  squelched audio inputs with some constant low noise; level only);
+- defaults to **Inverse** (below level), where the gate opens while the input is
+  **below** an absolute dBFS threshold (default **-12 dBFS**). Some discriminator
   outputs are loudest with no carrier and go quiet on a received signal, so
   "receiving" is the quiet state. Inverse mode is level-only — no floor learning,
-  flatness or hold — which makes it much faster than the adaptive detector;
+  flatness or hold — which makes it much faster than the adaptive detector, and is
+  great for FM direct discriminator output;
+- **Auto** (track noise, general use) adapts to the noise floor and opens above it;
 - shows live level, learned floor, SNR, threshold, and OPEN/MUTED state;
-- has separate attack and release controls (defaults 3 ms and 25 ms) for the
+- has separate attack and release controls (defaults 50 ms and 10 ms) for the
   gate ramp, independent of the closed/open look-aheads and PTT pre-roll;
 - can be disabled entirely, and the floor can be relearned from the UI.
 
-Auto mode is the right starting point: tune the radio's volume so noise sits around
--55 to -45 dBFS, then adjust the threshold so quiet speech opens the gate but noise
-does not. The gate ramps are click-free.
+Each mode option has a native tooltip describing when to use it. For Auto mode,
+tune the radio's volume so noise sits around -55 to -45 dBFS, then adjust the
+threshold so quiet speech opens the gate but noise does not. The gate ramps are
+click-free.
 
-If the discriminator inverts the usual relationship — idle noise is the loudest the
-input ever gets, and even a strong signal stays below it — use **Inverse** instead.
-For example, with idle noise peaking at **-7 dBFS** and the loudest received signal
-never above **-12 dBFS**, a threshold of **-10 dBFS** separates them cleanly. Set it
-between the two levels; 2 dB of hysteresis keeps the gate from chattering between
-them. No floor needs to learn, so opening is immediate.
+Inverse is the default. If the discriminator inverts the usual relationship — idle
+noise is the loudest the input ever gets, and even a strong signal stays below it —
+Inverse opens while the level is below the threshold. Set the threshold between the
+two levels; 2 dB of hysteresis keeps the gate from chattering between them. No floor
+needs to learn, so opening is immediate.
 
 The relearn controls handle a drifting band or an input whose level changed after the
 session started. The re-anchor only uses the *slow* noise average, and only after the
@@ -280,9 +286,9 @@ available or permission is denied, paste the full link instead. Opening the post
 4. Controls are deliberately just **Volume** (received radio audio) and **Mic gain**
    (your transmitted voice). The station already band-passes the receiver, so the
    client has no voice-filter presets or noise reduction to configure.
-5. The settings gear lets you choose microphone/output devices, switch the theme,
-   and see whether the media path is direct or relayed. Safari/iOS uses the system
-   output route.
+5. The settings gear lets you choose microphone/output devices, switch the language
+   and theme, and see whether the media path is direct or relayed. Safari/iOS uses
+   the system output route.
 
 PTT is disabled when the station reports that serial PTT is not ready. The mic track
 is muted whenever you are not holding PTT. The screen is kept awake while connected
@@ -397,14 +403,14 @@ is active.
 **No receive audio on the client.** Check the station input device, squelch is open
 (or disabled), station input meter moves, and the client isn't muted/volume zero.
 
-**Squelch never opens / chops speech.** Lower the Auto threshold (or switch to Manual
-and lower the absolute threshold), check input level, and press **Relearn noise
-floor** while the radio is quiet. If your discriminator is *louder* with no signal
-and goes quiet on a signal, do not fight Auto — choose **Inverse** and set the
-threshold between the two levels. If the band noise drifts during a session, lower
+**Squelch never opens / chops speech.** If you are in Auto, lower the threshold (or
+switch to Manual and lower the absolute threshold), check input level, and press
+**Relearn noise floor** while the radio is quiet. If your discriminator is *louder*
+with no signal and goes quiet on a signal, use **Inverse** and set the threshold
+between the two levels. If the band noise drifts during a session, lower
 **Relearn floor → Every N seconds** for a drifting band (0.25 s tracks fast QSB;
 default is off, drift only); if a weak carrier below the threshold keeps getting
-absorbed, lower **Relearn while noise-like** (45 % default) or switch it off.
+absorbed, lower **Relearn while noise-like** (40 % default) or switch it off.
 
 **Squelch reacts in ~1 s steps.** The squelch loop runs on the page timer, and Chrome
 throttles timers in hidden tabs (down to once per second, then once per minute). Keep

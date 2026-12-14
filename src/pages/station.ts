@@ -14,6 +14,7 @@ import { loadSetting, saveSetting } from '../lib/storage';
 import { toast } from '../lib/toast';
 import { clientPath } from '../lib/router';
 import { badge, brand, setBadge, setMeter, siteFooter, topbar } from '../ui/chrome';
+import { languageSwitch } from '../ui/language-switch';
 import { themeSwitch } from '../ui/theme-switch';
 import { rangeField } from '../ui/controls';
 import {
@@ -66,7 +67,7 @@ const STATUS_THROTTLE_MS = 120;
 
 function autoSquelchHint(): string {
   return t(
-    'Auto learns the unsquelched discriminator noise while muted and opens on speech above the threshold, on a level attack, or as soon as flatness collapses to a signal. The gate can run ahead of the audio (look-ahead, 80 ms by default) so the first syllable is not clipped. Floor learning pauses while the radio is keyed and for the hold after. Relearn re-anchors the floor to a slow noise average, every N seconds, only while flatness says the input is noise. Attack and release set the gate ramp. Disable squelch to pass raw audio.',
+    'Auto learns the unsquelched discriminator noise while muted and opens on speech above the threshold, on a level attack, or as soon as flatness collapses to a signal. The gate can run ahead of the audio (look-ahead, 40 ms by default) so the first syllable is not clipped. Floor learning pauses while the radio is keyed and for the hold after. Relearn re-anchors the floor to a slow noise average, every N seconds, only while flatness says the input is noise. Attack and release set the gate ramp. Disable squelch to pass raw audio.',
   );
 }
 
@@ -74,6 +75,12 @@ function inverseSquelchHint(): string {
   return t(
     'Inverse opens the gate while the input is BELOW the threshold — for discriminators whose noise is loudest with no carrier and quiet on a received signal. It is level-only: no floor learning, flatness or hold, so it follows a signal immediately. Set the threshold between the idle noise level and the quietest received signal. Attack and release set the gate ramp.',
   );
+}
+
+function squelchModeHint(mode: SquelchMode): string {
+  if (mode === 'inverse') return t('great for FM direct discriminator output');
+  if (mode === 'manual') return t('great for squelched audio inputs with some constant low noise');
+  return t('general use');
 }
 
 /** Keying follows the client's audio stream, not the button press. */
@@ -107,11 +114,10 @@ interface StationStatusPayload {
  * One-time migration for the squelch/band-pass defaults. Profiles saved before
  * the tuning get the new values once; after that the UI wins again.
  */
-function consumeTunedDefaults(): boolean {
+function consumeSettingsVersion(): number {
   const version = loadSetting<number>('station.settingsVersion', 1);
-  if (version >= 3) return true;
-  saveSetting('station.settingsVersion', 3);
-  return false;
+  if (version < 4) saveSetting('station.settingsVersion', 4);
+  return version;
 }
 
 function loadSquelchSettings(tuned: boolean): SquelchSettings {
@@ -119,24 +125,27 @@ function loadSquelchSettings(tuned: boolean): SquelchSettings {
     'station.squelch',
     {},
   );
-  const mode: SquelchMode =
-    saved.mode === 'manual' ? 'manual' : saved.mode === 'inverse' ? 'inverse' : 'auto';
   const fallback = (key: keyof SquelchSettings) =>
     tuned ? saved[key] : DEFAULT_SQUELCH[key];
+  const savedMode = tuned ? saved.mode : undefined;
+  const mode: SquelchMode =
+    savedMode === 'manual' || savedMode === 'inverse' || savedMode === 'auto'
+      ? savedMode
+      : DEFAULT_SQUELCH.mode;
   return {
     enabled: typeof saved.enabled === 'boolean' ? saved.enabled : DEFAULT_SQUELCH.enabled,
     mode,
     autoThresholdDb: clampSetting(fallback('autoThresholdDb'), 0, 18, DEFAULT_SQUELCH.autoThresholdDb),
     manualThresholdDb: clampSetting(saved.manualThresholdDb, -80, -20, -50),
     inverseThresholdDb: clampSetting(
-      saved.inverseThresholdDb,
+      fallback('inverseThresholdDb'),
       INVERSE_THRESHOLD_MIN,
       INVERSE_THRESHOLD_MAX,
       DEFAULT_SQUELCH.inverseThresholdDb,
     ),
-    attackMs: clampSetting(saved.attackMs, ATTACK_MS_MIN, ATTACK_MS_MAX, DEFAULT_SQUELCH.attackMs),
+    attackMs: clampSetting(fallback('attackMs'), ATTACK_MS_MIN, ATTACK_MS_MAX, DEFAULT_SQUELCH.attackMs),
     releaseMs: clampSetting(
-      saved.releaseMs,
+      fallback('releaseMs'),
       RELEASE_MS_MIN,
       RELEASE_MS_MAX,
       DEFAULT_SQUELCH.releaseMs,
@@ -153,7 +162,7 @@ function loadSquelchSettings(tuned: boolean): SquelchSettings {
     ),
     openLookaheadMs: snapLookahead(
       clampSetting(
-        saved.openLookaheadMs ?? saved.pttLookaheadMs ?? DEFAULT_SQUELCH.openLookaheadMs,
+        tuned ? (saved.openLookaheadMs ?? saved.pttLookaheadMs) : undefined,
         0,
         120,
         DEFAULT_SQUELCH.openLookaheadMs,
@@ -258,12 +267,12 @@ export function mountStation(root: HTMLElement): () => void {
   let storedInput = loadSetting<string>('station.inputId', '');
   let storedOutput = loadSetting<string>('station.outputId', '');
   const storedMonitor = loadSetting<boolean>('station.monitor', false);
-  const tuned = consumeTunedDefaults();
-  let squelchSettings = loadSquelchSettings(tuned);
+  const settingsVersion = consumeSettingsVersion();
+  let squelchSettings = loadSquelchSettings(settingsVersion >= 4);
   let pttPreRollMs = snapPttPreRollMs(
     loadSetting<unknown>('station.pttPreRollMs', DEFAULT_PTT_PRE_ROLL_MS),
   );
-  let inputFilters = loadInputFilters(tuned);
+  let inputFilters = loadInputFilters(settingsVersion >= 3);
   let serialSettings = loadSerialSettings();
 
   let sessionActive = false;
@@ -297,7 +306,7 @@ export function mountStation(root: HTMLElement): () => void {
   const page = el('div', { class: 'shell' }, [
     topbar(
       [brand(), el('h1', { class: 'topbar-page', text: t('Station') })],
-      [themeSwitch(), el('a', { class: 'topbar-link', href: '/' }, [t('Exit')])],
+      [languageSwitch(), themeSwitch(), el('a', { class: 'topbar-link', href: '/' }, [t('Exit')])],
       'station-topbar',
     ),
     el('main', { class: 'container console' }, [
@@ -803,9 +812,13 @@ export function mountStation(root: HTMLElement): () => void {
           selectField(
             t('Mode'),
             el('select', { id: 'squelch-mode' }, [
-              el('option', { value: 'auto' }, [t('Auto — track noise')]),
-              el('option', { value: 'manual' }, [t('Manual — fixed level')]),
-              el('option', { value: 'inverse' }, [t('Inverse — below level')]),
+              el('option', { value: 'auto', title: t('general use') }, [t('Auto — track noise')]),
+              el('option', { value: 'manual', title: t('great for squelched audio inputs with some constant low noise') }, [
+                t('Manual — fixed level'),
+              ]),
+              el('option', { value: 'inverse', title: t('great for FM direct discriminator output') }, [
+                t('Inverse — below level'),
+              ]),
             ]),
           ),
           threshold.field,
@@ -974,6 +987,7 @@ export function mountStation(root: HTMLElement): () => void {
   function applySquelchControls(): void {
     ui.squelchEnabled.checked = squelchSettings.enabled;
     ui.squelchMode.value = squelchSettings.mode;
+    ui.squelchMode.title = squelchModeHint(squelchSettings.mode);
     const isAuto = squelchSettings.mode === 'auto';
     const isInverse = squelchSettings.mode === 'inverse';
     const value = isAuto
